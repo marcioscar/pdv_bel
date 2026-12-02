@@ -5,7 +5,9 @@ import {
   FORMA_MISTA,
   pagamentosDaVenda,
   parcelasDaCondicao,
+  parteEmBoleto,
   rotuloDaForma,
+  valorEmBoleto,
   type PagamentoDaVenda,
 } from "~/lib/pdv"
 
@@ -244,12 +246,13 @@ export function modeloDaVenda(venda: {
   forma: string
   clienteCpfCnpj: string | null
   modeloNota?: string | null
+  pagamentos?: PagamentoDaVenda[] | null
 }): ModeloNota {
   const documento = (venda.clienteCpfCnpj ?? "").replace(/\D/g, "")
   if (venda.modeloNota === "nfce") return "nfce"
   if (venda.modeloNota === "nfe" && documento) return "nfe"
   if (documento.length === 14) return "nfe"
-  if (venda.forma === "prazo") return "nfe"
+  if (venda.forma === "prazo" || parteEmBoleto(venda)) return "nfe"
   return "nfce"
 }
 
@@ -398,22 +401,32 @@ export function condicaoPorExtenso(venda: {
   const partes: string[] = []
   if (credito > 0) partes.push(`Crédito/devolução abatido ${reais(credito)}`)
 
+  // O boleto por extenso: título da condição e cada vencimento com valor.
+  const boletoPorExtenso = () => {
+    const condicao = condicaoPorId(venda.condicao ?? "")
+    const parcelas = parcelasDoBoleto(venda)
+    const titulo = condicao ? `Boleto - ${condicao.dias.join("/")} dias` : "Boleto"
+    const vencimentos = parcelas.map(
+      (p, i) =>
+        `${parcelas.length > 1 ? `${i + 1}a ` : ""}venc. ${dataNaNota(p.vencimento)} ${reais(p.valor)}`
+    )
+    return vencimentos.length ? `${titulo}: ${vencimentos.join("; ")}` : titulo
+  }
+
   if (aPagar > 0) {
     if (venda.forma === "prazo") {
-      const condicao = condicaoPorId(venda.condicao ?? "")
-      const parcelas = parcelasDoBoleto(venda)
-      const titulo = condicao ? `Boleto - ${condicao.dias.join("/")} dias` : "Boleto"
-      const vencimentos = parcelas.map(
-        (p, i) =>
-          `${parcelas.length > 1 ? `${i + 1}a ` : ""}venc. ${dataNaNota(p.vencimento)} ${reais(p.valor)}`
-      )
-      partes.push(vencimentos.length ? `${titulo}: ${vencimentos.join("; ")}` : titulo)
+      partes.push(boletoPorExtenso())
     } else if (venda.forma === "entrega" && venda.vencimento) {
       partes.push(`Pix na entrega - venc. ${dataNaNota(venda.vencimento)} ${reais(aPagar)}`)
     } else {
+      // Na dividida, a linha do boleto sai com as parcelas, não só o valor.
       partes.push(
         pagamentosDaVenda(venda)
-          .map((p) => `${ROTULO_NA_NOTA[p.forma] ?? rotuloDaForma(p.forma)} ${reais(p.valor)}`)
+          .map((p) =>
+            p.forma === "prazo"
+              ? boletoPorExtenso()
+              : `${ROTULO_NA_NOTA[p.forma] ?? rotuloDaForma(p.forma)} ${reais(p.valor)}`
+          )
           .join("; ")
       )
     }
@@ -426,6 +439,7 @@ type VendaAPrazo = {
   forma: string
   total: number
   creditoUsado: number
+  pagamentos: PagamentoDaVenda[]
   condicao: string | null
   vencimento: Date | null
   criadaEm: Date
@@ -438,13 +452,19 @@ type VendaAPrazo = {
  * ou data diferentes do papel que o cliente recebe.
  */
 function parcelasDoBoleto(venda: VendaAPrazo): { valor: number; vencimento: Date }[] {
-  const aPagar = arredondar(venda.total - (venda.creditoUsado ?? 0))
+  // Pix na entrega cobra tudo o que falta; o boleto cobra a venda a prazo
+  // inteira ou, na dividida, só a linha dele.
+  const aPagar =
+    venda.forma === "entrega"
+      ? arredondar(venda.total - (venda.creditoUsado ?? 0))
+      : valorEmBoleto(venda)
   if (!(aPagar > 0)) return []
-  if (venda.forma === "prazo") {
+  const comBoleto = venda.forma === "prazo" || parteEmBoleto(venda) !== null
+  if (comBoleto) {
     const condicao = condicaoPorId(venda.condicao ?? "")
     if (condicao) return parcelasDaCondicao(condicao, aPagar, venda.criadaEm)
   }
-  if ((venda.forma === "prazo" || venda.forma === "entrega") && venda.vencimento) {
+  if ((comBoleto || venda.forma === "entrega") && venda.vencimento) {
     return [{ valor: aPagar, vencimento: venda.vencimento }]
   }
   return []

@@ -6,7 +6,7 @@ import { moeda, quantidade as formatarQuantidade } from "~/lib/moeda"
 import {
   CONDICOES_PAGAMENTO,
   FORMA_MISTA,
-  formaGeraCobranca,
+  vendaGeraCobranca,
   pagamentosDaVenda,
   rotuloDaForma,
 } from "~/lib/pdv"
@@ -47,7 +47,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
   const [loja, cobrancas] = await Promise.all([
     dadosDaLoja(venda.loja),
-    formaGeraCobranca(venda.forma)
+    vendaGeraCobranca(venda)
       ? db.cobranca.findMany({ where: { vendaId: venda.id }, orderBy: { parcela: "asc" } })
       : Promise.resolve([]),
   ])

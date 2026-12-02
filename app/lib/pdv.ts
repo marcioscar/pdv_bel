@@ -450,8 +450,13 @@ export const FORMA_MISTA = "misto"
  *
  * O Pix entra como no balcão comum: o QR cobra só a parte dele, e a venda
  * inteira nasce quando o Inter confirma — com as outras partes já recebidas.
+ *
+ * O boleto ("prazo") entrou depois (pedido do Marcio, 02/12/2026): parte na
+ * hora, parte em boleto. O acréscimo da condição incide SÓ sobre a parte do
+ * boleto, e ele não combina com o Pix por QR — a venda com QR só nasce quando
+ * o banco confirma, e emitir boleto nesse caminho dobraria o que pode falhar.
  */
-export const FORMAS_COMBINAVEIS = ["dinheiro", "pix", "debito", "credito", "antecipado"] as const
+export const FORMAS_COMBINAVEIS = ["dinheiro", "pix", "debito", "credito", "antecipado", "prazo"] as const
 
 export function formaCombinavel(forma: string) {
   return (FORMAS_COMBINAVEIS as readonly string[]).includes(forma)
@@ -472,6 +477,7 @@ export const DIVISAO_VAZIA: DivisaoDoPagamento = {
   debito: "",
   credito: "",
   antecipado: "",
+  prazo: "",
 }
 
 /** As linhas que de fato entraram: as com valor. */
@@ -575,6 +581,35 @@ export const VALIDADE_PIX_ENTREGA_APOS_VENCIMENTO = 7
 /** As formas em que o dinheiro fica A RECEBER numa cobrança do Inter. */
 export function formaGeraCobranca(forma: string) {
   return forma === "prazo" || forma === FORMA_PIX_ENTREGA
+}
+
+/** A linha do boleto na venda dividida — só existe na mista. */
+export function parteEmBoleto(venda: { forma: string; pagamentos?: PagamentoDaVenda[] | null }) {
+  if (venda.forma !== FORMA_MISTA) return null
+  return venda.pagamentos?.find((p) => p.forma === "prazo") ?? null
+}
+
+/**
+ * Se a venda tem cobrança no Inter: a prazo, Pix na entrega, ou a dividida com
+ * uma parte em boleto. É esta, e não `formaGeraCobranca`, que as telas usam
+ * quando têm a venda inteira à mão.
+ */
+export function vendaGeraCobranca(venda: { forma: string; pagamentos?: PagamentoDaVenda[] | null }) {
+  return formaGeraCobranca(venda.forma) || parteEmBoleto(venda) !== null
+}
+
+/**
+ * Quanto vai para o boleto: tudo o que falta pagar na venda a prazo, ou a
+ * linha do boleto (já com o acréscimo) na dividida. Zero quando não há boleto.
+ */
+export function valorEmBoleto(venda: {
+  forma: string
+  total: number
+  creditoUsado?: number | null
+  pagamentos?: PagamentoDaVenda[] | null
+}) {
+  if (venda.forma === "prazo") return arredondar(venda.total - (venda.creditoUsado ?? 0))
+  return arredondar(parteEmBoleto(venda)?.valor ?? 0)
 }
 
 /** Venda a prazo vira boleto: exige cliente com endereço e respeita o mínimo do Inter. */

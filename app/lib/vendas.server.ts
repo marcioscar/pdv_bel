@@ -578,8 +578,19 @@ async function validarVenda(
    * crédito abatido, parcelas e o próprio valor gravado. Calculado pela
    * condição do servidor, nunca pelo que a tela mostrou.
    */
-  const condicaoDoPrazo = pedido.forma === "prazo" ? condicaoPorId(pedido.condicao ?? "") : null
-  const acrescimo = condicaoDoPrazo ? acrescimoDaCondicao(condicaoDoPrazo, preco.total) : 0
+  /*
+   * Na venda dividida com boleto, a linha do boleto chega pelo preço à vista e
+   * o acréscimo incide SÓ sobre ela (decisão do Marcio, 02/12/2026): quem paga
+   * R$ 200 no dinheiro e R$ 800 em 30/60 não paga juro sobre os R$ 200.
+   */
+  const boletoNaDivisao =
+    pedido.forma === FORMA_MISTA
+      ? (pedido.pagamentos ?? []).find((p) => p.forma === "prazo") ?? null
+      : null
+  const temBoleto = pedido.forma === "prazo" || boletoNaDivisao !== null
+  const baseDoPrazo = boletoNaDivisao ? arredondar(boletoNaDivisao.valor) : preco.total
+  const condicaoDoPrazo = temBoleto ? condicaoPorId(pedido.condicao ?? "") : null
+  const acrescimo = condicaoDoPrazo ? acrescimoDaCondicao(condicaoDoPrazo, baseDoPrazo) : 0
   const total = arredondar(preco.total + acrescimo)
 
   /*
@@ -666,7 +677,14 @@ async function validarVenda(
    * discordar da forma.
    */
   if (pedido.forma === FORMA_MISTA) {
-    const conferido = conferirPagamentos(pedido.pagamentos ?? [], aPagar)
+    if (boletoNaDivisao && (pedido.pagamentos ?? []).some((p) => p.forma === "pix")) {
+      return { ok: false, erro: "Boleto não combina com Pix por QR — use Pix antecipado, ou separe a venda" }
+    }
+    // O acréscimo entra na linha do boleto, que passa a ser o que ele cobra.
+    const linhas = (pedido.pagamentos ?? []).map((p) =>
+      p.forma === "prazo" ? { ...p, valor: arredondar(p.valor + acrescimo) } : p
+    )
+    const conferido = conferirPagamentos(linhas, aPagar)
     if (!conferido.ok) return conferido
     pedido = { ...pedido, pagamentos: conferido.pagamentos }
   } else {
@@ -762,7 +780,9 @@ async function validarVenda(
         clienteId: pedido.clienteId,
         subtotal,
         desconto: pedido.desconto,
-        forma: pedido.forma,
+        // A parte em boleto é crédito como a venda a prazo: a trava de quem
+        // está devendo vale para ela também.
+        forma: temBoleto ? "prazo" : pedido.forma,
       })
 
   if (avaliacao.motivos.length > 0) {
@@ -802,9 +822,14 @@ async function validarVenda(
   let vencimento: Date | null = null
   let condicaoId: string | null = null
 
-  if (pedido.forma === "prazo") {
+  if (temBoleto) {
     if (!cliente) {
-      return { ok: false, erro: "Venda a prazo exige cliente (F6 para vincular)" }
+      return {
+        ok: false,
+        erro: boletoNaDivisao
+          ? "Parte em boleto exige cliente (F6 para vincular)"
+          : "Venda a prazo exige cliente (F6 para vincular)",
+      }
     }
 
     const condicao = condicaoDoPrazo
@@ -815,8 +840,10 @@ async function validarVenda(
 
     // O mínimo do Inter vale por boleto, então o que decide é a menor parcela,
     // não o total: R$ 6,00 em 3× daria três boletos de R$ 2,00, todos recusados.
-    if (!condicaoCabeNoTotal(condicao, preco.total)) {
-      const menor = Math.min(...dividirParcelas(total, condicao.dias.length))
+    // O que vai para o boleto: a venda toda, ou só a linha dele na dividida.
+    const noBoleto = boletoNaDivisao ? arredondar(baseDoPrazo + acrescimo) : total
+    if (!condicaoCabeNoTotal(condicao, baseDoPrazo)) {
+      const menor = Math.min(...dividirParcelas(noBoleto, condicao.dias.length))
       return {
         ok: false,
         erro: `${condicao.rotulo} daria parcela de ${moeda(menor)} — o boleto exige no mínimo ${moeda(VALOR_MINIMO_BOLETO)}`,
@@ -824,7 +851,7 @@ async function validarVenda(
     }
 
     condicaoId = condicao.id
-    vencimento = parcelasDaCondicao(condicao, total)[0].vencimento
+    vencimento = parcelasDaCondicao(condicao, noBoleto)[0].vencimento
   }
 
   /*

@@ -215,7 +215,15 @@ import { db } from "~/lib/db.server"
 import { arredondar } from "~/lib/moeda"
 import { ErroInter } from "~/lib/inter.server"
 import { contaDaLoja } from "~/lib/lojas.server"
-import { condicaoPorId, FORMA_PIX_ENTREGA, parcelasDaCondicao, type Parcela } from "~/lib/pdv"
+import {
+  condicaoPorId,
+  FORMA_PIX_ENTREGA,
+  parcelasDaCondicao,
+  parteEmBoleto,
+  valorEmBoleto,
+  type PagamentoDaVenda,
+  type Parcela,
+} from "~/lib/pdv"
 import { emitirPixDaEntrega, tirarDoArPixDaEntrega } from "~/lib/pix-entrega.server"
 
 export type CobrancaDaVenda = {
@@ -306,6 +314,8 @@ type VendaParaCobrar = {
   criadaEm: Date
   vencimento: Date | null
   condicao: string | null
+  forma: string
+  pagamentos: PagamentoDaVenda[]
 }
 
 /**
@@ -322,7 +332,8 @@ function planoDaVenda(venda: VendaParaCobrar): Parcela[] {
    * cliente pagar duas vezes o que devolveu — foi o que aconteceu na venda #507
    * da SDS. Mesma conta do cupom e do Pix na entrega.
    */
-  const aPagar = arredondar(venda.total - (venda.creditoUsado ?? 0))
+  // Na venda dividida, só a linha do boleto (já com o acréscimo) vai para ele.
+  const aPagar = valorEmBoleto(venda)
   // Tudo abatido: não há o que cobrar, e boleto de R$ 0 o Inter recusa.
   if (!(aPagar > 0)) return []
   const condicao = condicaoPorId(venda.condicao ?? "")
@@ -371,7 +382,9 @@ export async function emitirParaVenda(vendaId: string): Promise<CobrancaDaVenda[
   if (!venda) throw new Error("Venda não encontrada")
   // O Pix na entrega não é boleto: é uma cobrança Pix com vencimento.
   if (venda.forma === FORMA_PIX_ENTREGA) return emitirPixDaEntrega(vendaId)
-  if (venda.forma !== "prazo") throw new Error("Só venda a prazo gera boleto")
+  if (venda.forma !== "prazo" && !parteEmBoleto(venda)) {
+    throw new Error("Só venda a prazo gera boleto")
+  }
   if (venda.canceladaEm) throw new Error("Venda cancelada não gera boleto")
   if (!venda.clienteId) throw new Error("Venda sem cliente")
 

@@ -39,7 +39,7 @@ import {
   ehTransferenciaEntreLojas,
   FORMA_MISTA,
   FORMAS_PAGAMENTO,
-  formaGeraCobranca,
+  vendaGeraCobranca,
   rotuloDoPagamento,
   valorDoPixAntecipado,
 } from "~/lib/pdv"
@@ -507,7 +507,7 @@ export default function Vendas({ loaderData }: Route.ComponentProps) {
 
   const verCobranca = useCallback(() => {
     if (!ativa || cancelando) return
-    if (!formaGeraCobranca(ativa.forma)) {
+    if (!vendaGeraCobranca(ativa)) {
       avisar("Só venda a prazo ou Pix na entrega tem cobrança", "erro")
       return
     }
@@ -1004,7 +1004,7 @@ export default function Vendas({ loaderData }: Route.ComponentProps) {
                                 não confirmado
                               </span>
                             )
-                          ) : !formaGeraCobranca(venda.forma) ? (
+                          ) : !vendaGeraCobranca(venda) ? (
                             <span className="text-xs text-muted-foreground">—</span>
                           ) : (
                             <SituacaoCobrancas cobrancas={venda.cobrancas} forma={venda.forma} />
@@ -1063,7 +1063,7 @@ export default function Vendas({ loaderData }: Route.ComponentProps) {
                 // Espelha a guarda de verCobranca: não oferecer o que será recusado.
                 disabled={
                   !ativa ||
-                  !formaGeraCobranca(ativa.forma) ||
+                  !vendaGeraCobranca(ativa) ||
                   cancelando ||
                   Boolean(ativa.canceladaEm && ativa.cobrancas.length === 0)
                 }

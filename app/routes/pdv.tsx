@@ -1434,6 +1434,8 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
     recebido: number | null
     condicao: CondicaoPagamento | null
   } | null>(null)
+  /** O dinheiro entregue na dividida com boleto, guardado enquanto a condição é escolhida. */
+  const recebidoAntesDaCondicao = useRef<number | null>(null)
   const refazerAposLiberar = useRef(false)
 
   const pedidoDaAutorizacao = useCallback(
@@ -1611,7 +1613,8 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
 
     // A prazo e Pix na entrega: abre o comprovante e emite a cobrança em
     // seguida — boletos num caso, o Pix com vencimento no outro.
-    if (formaGeraCobranca(forma)) {
+    // Na dividida, a condição escolhida é o sinal de que houve parte em boleto.
+    if (formaGeraCobranca(forma) || (forma === FORMA_MISTA && tentativa.current?.condicao)) {
       setComprovante({
         vendaNumero: numero,
         vendaId: resposta.vendaId,
@@ -2073,9 +2076,38 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
         )
         return
       }
+      /*
+       * Parte em boleto: exige cliente, não combina com o QR do Pix, e passa
+       * pela janela de condição antes de gravar — o acréscimo e as parcelas são
+       * só sobre essa parte. O dinheiro entregue espera a escolha num ref.
+       */
+      const noBoleto = linhas.find((l) => l.forma === "prazo")?.valor ?? 0
+      if (noBoleto > 0) {
+        if (temPixNaDivisao(divisao)) {
+          setErroFinalizacao("Boleto não combina com Pix por QR — use Pix antecipado, ou separe a venda")
+          return
+        }
+        if (!cliente) {
+          setErroFinalizacao("Parte em boleto exige cliente — F6 escolhe aqui mesmo")
+          setClienteAberto(true)
+          return
+        }
+        if (!CONDICOES_ATIVAS.some((c) => condicaoCabeNoTotal(c, noBoleto))) {
+          setErroFinalizacao(`A parte em boleto precisa de no mínimo ${moeda(VALOR_MINIMO_BOLETO)}`)
+          return
+        }
+      }
       // Com parte em Pix, a venda só nasce quando o Inter confirmar: o QR
       // cobra essa parte, e o resto vai junto no pedido guardado.
-      const fechar = temPixNaDivisao(divisao) ? gerarPix : concluir
+      const fechar =
+        noBoleto > 0
+          ? (valorRecebido: number | null) => {
+              recebidoAntesDaCondicao.current = valorRecebido
+              setCondicaoAberta(true)
+            }
+          : temPixNaDivisao(divisao)
+            ? gerarPix
+            : concluir
       const emDinheiro = linhas.find((l) => l.forma === "dinheiro")?.valor ?? 0
       if (emDinheiro === 0) {
         fechar(null)
@@ -2627,7 +2659,7 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
           volumes={totais.volumes}
           cliente={cliente}
           divida={dividaDoClienteNaVenda}
-          aPrazo={formaEstendeCredito(forma)}
+          aPrazo={formaEstendeCredito(forma) || (forma === FORMA_MISTA && Boolean(divisao.prazo.trim()))}
           gravando={gravando}
           onFinalizar={abrirFinalizacao}
           desabilitado={venda.itens.length === 0}
@@ -2765,12 +2797,17 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
 
       {condicaoAberta && cliente ? (
         <CondicaoDialogo
-          total={totais.total}
+          // Na dividida, a condição vale só para a parte do boleto.
+          total={
+            forma === FORMA_MISTA
+              ? (linhasDaDivisao(divisao).find((l) => l.forma === "prazo")?.valor ?? 0)
+              : totais.total
+          }
           cliente={cliente}
           onEscolher={(escolhida) => {
             setCondicao(escolhida)
             setCondicaoAberta(false)
-            concluir(null, escolhida)
+            concluir(forma === FORMA_MISTA ? recebidoAntesDaCondicao.current : null, escolhida)
           }}
           onFechar={() => {
             setCondicaoAberta(false)

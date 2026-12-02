@@ -716,8 +716,10 @@ export function FinalizarDialogo({
    * nome e endereço. A transferência para a rede é sempre NF-e.
    */
   const clienteCpfCnpj = cliente?.cpfCnpj ?? null;
-  const modeloPadrao = modeloDaVenda({ forma, clienteCpfCnpj });
-  const modelo = modeloDaVenda({ forma, clienteCpfCnpj, modeloNota });
+  // Na dividida, a linha do boleto puxa a NF-e como a venda a prazo.
+  const pagamentosDaDivisao = forma === FORMA_MISTA ? linhasDaDivisao(divisao) : null;
+  const modeloPadrao = modeloDaVenda({ forma, clienteCpfCnpj, pagamentos: pagamentosDaDivisao });
+  const modelo = modeloDaVenda({ forma, clienteCpfCnpj, modeloNota, pagamentos: pagamentosDaDivisao });
   const outroModelo: ModeloNota | null =
     clienteCpfCnpj && !paraARede ? (modeloPadrao === "nfe" ? "nfce" : "nfe") : null;
   const nomeDoModelo = modelo === "nfe" ? "NF-e" : "NFC-e";

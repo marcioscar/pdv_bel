@@ -17,7 +17,7 @@ import {
   FORMA_MISTA,
   FORMA_PIX_ANTECIPADO,
   FORMAS_PAGAMENTO,
-  formaGeraCobranca,
+  vendaGeraCobranca,
   rotuloDoPagamento,
   valorDoPixAntecipado,
 } from "~/lib/pdv"
@@ -482,7 +482,7 @@ function Pagamento({ venda }: { venda: VendaConsultada }) {
     )
   }
 
-  if (!formaGeraCobranca(venda.forma)) {
+  if (!vendaGeraCobranca(venda)) {
     return <span className="text-xs text-muted-foreground">—</span>
   }
 
