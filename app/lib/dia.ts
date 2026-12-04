@@ -17,6 +17,15 @@
 export const PRIMEIRO_DIA = "2000-01-01"
 
 /**
+ * Se o valor de um `<input type="date">` já é um dia de verdade. Enquanto a
+ * pessoa digita o ano, o campo entrega "0002-…", "0020-…", "0202-…"; filtrar
+ * com isso inverte o período e bagunça o outro campo.
+ */
+export function diaCompleto(valor: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(valor) && valor >= PRIMEIRO_DIA && valor <= "2100-12-31"
+}
+
+/**
  * A outra ponta, para o "tudo" de uma tela de VENCIMENTOS. Venda só tem passado;
  * conta a receber tem futuro, e um "todo o histórico" que parasse em hoje
  * esconderia justamente as parcelas que ainda vão vencer.

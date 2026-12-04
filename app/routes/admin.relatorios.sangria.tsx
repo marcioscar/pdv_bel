@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { useSearchParams } from "react-router"
-import { Banknote, Printer } from "lucide-react"
+import { Banknote, Download, Printer } from "lucide-react"
 
 import type { Route } from "./+types/admin.relatorios.sangria"
 import { Button } from "~/components/ui/button"
@@ -52,6 +52,43 @@ export default function RelatorioSangria({ loaderData }: Route.ComponentProps) {
       for (const [chave, valor] of Object.entries(valores)) novos.set(chave, valor)
       return novos
     })
+  }
+
+  function exportarCsv() {
+    const campo = (v: string) => (/[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+    const valor = (n: number) => n.toFixed(2).replace(".", ",")
+    const linhas = [
+      "dia;hora;loja;valor;motivo;lancado_por;liberada_por;situacao;cancelada_por",
+      ...sangrias.map((s) =>
+        [
+          diaEmTexto(s.dia),
+          new Date(s.criadoEm).toLocaleTimeString("pt-BR", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: "America/Sao_Paulo",
+          }),
+          s.loja,
+          valor(s.valor),
+          s.observacao ?? "",
+          s.operador ?? "",
+          s.autorizadaPor ?? "",
+          s.canceladoEm ? "cancelada" : "valida",
+          s.canceladoPor ?? "",
+        ]
+          .map((v) => campo(String(v)))
+          .join(";")
+      ),
+      "",
+      `TOTAL (sem canceladas);;;${valor(total)}`,
+    ]
+    // BOM: o Excel abre com acento certo.
+    const blob = new Blob(["\uFEFF" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `sangrias-${loja}-${de}-a-${ate}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const ATALHOS = [
@@ -117,6 +154,16 @@ export default function RelatorioSangria({ loaderData }: Route.ComponentProps) {
             aria-label="Fim do período"
             className="h-9 w-36 rounded-lg"
           />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={exportarCsv}
+            disabled={sangrias.length === 0}
+            className="rounded-lg"
+          >
+            <Download className="size-4" aria-hidden /> CSV
+          </Button>
         </div>
       </div>
 

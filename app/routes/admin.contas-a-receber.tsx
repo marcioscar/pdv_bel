@@ -13,6 +13,7 @@ import {
   diaAdiante,
   diaAtras,
   diaDeHoje,
+  diaCompleto,
   diaEmTexto,
   inicioDoDia,
   PRIMEIRO_DIA,
@@ -122,6 +123,9 @@ export default function AdminContasAReceber({ loaderData }: Route.ComponentProps
   function aplicar(mudanca: Partial<FiltroRecebiveis>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!diaCompleto(proximo.de) || !diaCompleto(proximo.ate) || proximo.ate < proximo.de) return
 
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)

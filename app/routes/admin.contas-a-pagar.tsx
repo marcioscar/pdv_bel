@@ -16,7 +16,7 @@ import {
   marcarPaga,
   type ContaAPagar,
 } from "~/lib/contas-a-pagar.server"
-import { diaAdiante, diaAtras, diaDeHoje, diaEmTexto, PRIMEIRO_DIA } from "~/lib/dia"
+import { diaAdiante, diaAtras, diaDeHoje, diaEmTexto, diaCompleto, PRIMEIRO_DIA } from "~/lib/dia"
 import { listarLojas } from "~/lib/lojas.server"
 import { moeda } from "~/lib/moeda"
 import { exigirGerente } from "~/lib/sessao.server"
@@ -73,6 +73,9 @@ export default function AdminContasAPagar({ loaderData }: Route.ComponentProps) 
   function aplicar(mudanca: Partial<FiltroAPagar>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!diaCompleto(proximo.de) || !diaCompleto(proximo.ate) || proximo.ate < proximo.de) return
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)
     novos.set("ate", proximo.ate)
