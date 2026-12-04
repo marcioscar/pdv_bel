@@ -13,6 +13,7 @@ import {
 } from "~/components/painel/graficos"
 import { configDasLojas } from "~/components/painel/paleta"
 import { Campo, ESTILO_CAMPO } from "~/components/pdv/filtros"
+import { CampoDia } from "~/components/campo-dia"
 import { depoisDoDia, diaAtras, diaDeHoje, diaEmTexto, emDia, inicioDoDia } from "~/lib/dia"
 import { listarLojas } from "~/lib/lojas.server"
 import { moeda } from "~/lib/moeda"
@@ -167,20 +168,18 @@ export default function AdminInicio({ loaderData }: Route.ComponentProps) {
 
         <div className="ml-auto flex flex-wrap items-end gap-2">
           <Campo rotulo="De">
-            <input
-              type="date"
-              value={periodo.de}
+            <CampoDia
+              valor={periodo.de}
               max={periodo.ate}
-              onChange={(e) => mudarPeriodo({ de: e.target.value })}
+              aoMudar={(dia) => mudarPeriodo({ de: dia })}
               className={ESTILO_CAMPO}
             />
           </Campo>
           <Campo rotulo="Até">
-            <input
-              type="date"
-              value={periodo.ate}
+            <CampoDia
+              valor={periodo.ate}
               min={periodo.de}
-              onChange={(e) => mudarPeriodo({ ate: e.target.value })}
+              aoMudar={(dia) => mudarPeriodo({ ate: dia })}
               className={ESTILO_CAMPO}
             />
           </Campo>

@@ -6,6 +6,7 @@ import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { Atalho, Campo, ESTILO_CAMPO, Pagina } from "~/components/pdv/filtros"
+import { CampoDia } from "~/components/campo-dia"
 import { PERIODO_TODO, type FiltroAfs } from "~/lib/afs"
 import { apagarRascunhoAf, consultarAfs, lerFiltroAfs, listarRascunhosAf } from "~/lib/afs.server"
 import { diaAtras, diaDeHoje } from "~/lib/dia"
@@ -180,18 +181,20 @@ export default function AdminAfs({ loaderData }: Route.ComponentProps) {
         </Campo>
 
         <Campo rotulo="De">
-          <input
-            type="date"
-            value={filtro.de === PERIODO_TODO.de ? "" : filtro.de}
-            onChange={(e) => mudarFiltro({ de: e.target.value })}
+          <CampoDia
+            valor={filtro.de === PERIODO_TODO.de ? "" : filtro.de}
+            max={filtro.ate === PERIODO_TODO.ate ? undefined : filtro.ate}
+            podeLimpar
+            aoMudar={(dia) => mudarFiltro({ de: dia })}
             className={ESTILO_CAMPO}
           />
         </Campo>
         <Campo rotulo="Até">
-          <input
-            type="date"
-            value={filtro.ate === PERIODO_TODO.ate ? "" : filtro.ate}
-            onChange={(e) => mudarFiltro({ ate: e.target.value })}
+          <CampoDia
+            valor={filtro.ate === PERIODO_TODO.ate ? "" : filtro.ate}
+            min={filtro.de === PERIODO_TODO.de ? undefined : filtro.de}
+            podeLimpar
+            aoMudar={(dia) => mudarFiltro({ ate: dia })}
             className={ESTILO_CAMPO}
           />
         </Campo>

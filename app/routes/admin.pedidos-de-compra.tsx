@@ -9,7 +9,7 @@ import { ConfirmarClique } from "~/components/pdv/confirmar-clique"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
-import { diaAdiante, diaAtras, diaDeHoje, diaEmTexto } from "~/lib/dia"
+import { diaAdiante, diaAtras, diaDeHoje, diaEmTexto, periodoPronto } from "~/lib/dia"
 import { moeda } from "~/lib/moeda"
 import {
   PERIODO_TODO,
@@ -83,6 +83,9 @@ export default function AdminPedidosDeCompra({ loaderData }: Route.ComponentProp
   function aplicar(mudanca: Partial<FiltroPedidos>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!periodoPronto(proximo.de, proximo.ate)) return
 
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)

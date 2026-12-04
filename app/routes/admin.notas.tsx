@@ -10,7 +10,7 @@ import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
 import { db } from "~/lib/db.server"
-import { depoisDoDia, diaAtras, diaDeHoje, diaEmTexto, inicioDoDia, PRIMEIRO_DIA } from "~/lib/dia"
+import { depoisDoDia, diaAtras, diaDeHoje, diaEmTexto, inicioDoDia, PRIMEIRO_DIA, periodoPronto } from "~/lib/dia"
 import { formatarCpfCnpj } from "~/lib/documento"
 import { urlDoArquivo } from "~/lib/focus.server"
 import { listarLojas } from "~/lib/lojas.server"
@@ -249,6 +249,9 @@ export default function NotasEmitidas({ loaderData }: Route.ComponentProps) {
   function aplicar(mudanca: Partial<Filtro>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!periodoPronto(proximo.de, proximo.ate)) return
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)
     novos.set("ate", proximo.ate)

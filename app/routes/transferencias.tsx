@@ -9,6 +9,7 @@ import { CabecalhoDaTransferencia } from "~/components/pdv/transferencia-celulas
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { CampoDia } from "~/components/campo-dia"
 import { db } from "~/lib/db.server"
 import { diaAtras, diaDeHoje } from "~/lib/dia"
 import { saldosPorProduto } from "~/lib/estoque.server"
@@ -312,20 +313,20 @@ export default function Transferencias({ loaderData, actionData }: Route.Compone
         <Secao titulo="Histórico">
           <div className="flex flex-wrap items-end gap-2">
             <Campo rotulo="De">
-              <input
-                type="date"
-                value={de}
+              <CampoDia
+                valor={de}
                 max={ate || undefined}
-                onChange={(e) => filtrar({ de: e.target.value })}
+                podeLimpar
+                aoMudar={(dia) => filtrar({ de: dia })}
                 className={ESTILO_CAMPO}
               />
             </Campo>
             <Campo rotulo="Até">
-              <input
-                type="date"
-                value={ate}
+              <CampoDia
+                valor={ate}
                 min={de || undefined}
-                onChange={(e) => filtrar({ ate: e.target.value })}
+                podeLimpar
+                aoMudar={(dia) => filtrar({ ate: dia })}
                 className={ESTILO_CAMPO}
               />
             </Campo>

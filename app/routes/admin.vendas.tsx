@@ -9,7 +9,7 @@ import { ItensDaVenda, SituacaoCobrancas } from "~/components/pdv/venda-celulas"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
-import { diaAtras, diaDeHoje, diaEmTexto, PRIMEIRO_DIA } from "~/lib/dia"
+import { diaAtras, diaDeHoje, diaEmTexto, PRIMEIRO_DIA, periodoPronto } from "~/lib/dia"
 import { listarLojas } from "~/lib/lojas.server"
 import { moeda, quantidade as formatarQuantidade } from "~/lib/moeda"
 import {
@@ -102,6 +102,9 @@ export default function AdminVendas({ loaderData }: Route.ComponentProps) {
   function aplicar(mudanca: Partial<FiltroVendas>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!periodoPronto(proximo.de, proximo.ate)) return
 
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)

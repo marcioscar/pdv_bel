@@ -31,7 +31,7 @@ import { exigirGerente, exigirUsuario } from "~/lib/sessao.server"
 import { consultarVendas, lerFiltroVendas, type FiltroVendas } from "~/lib/vendas.server"
 import { vendedoresDaLoja } from "~/lib/vendedores.server"
 import { Atalho, Campo, ESTILO_CAMPO, Pagina } from "~/components/pdv/filtros"
-import { diaAtras, diaDeHoje, PRIMEIRO_DIA } from "~/lib/dia"
+import { diaAtras, diaDeHoje, PRIMEIRO_DIA, periodoPronto } from "~/lib/dia"
 import { Input } from "~/components/ui/input"
 import { interpretarValor, moeda } from "~/lib/moeda"
 import { ACOES_DE_GERENTE, ehGerente } from "~/lib/permissoes"
@@ -332,6 +332,9 @@ export default function Vendas({ loaderData }: Route.ComponentProps) {
   function aplicar(mudanca: Partial<FiltroVendas>) {
     const proximo = { ...campos, ...mudanca }
     setCampos(proximo)
+    // Só filtra com o período inteiro e na ordem: no meio da digitação do ano o
+    // campo ainda não é uma data, e o servidor inverteria as pontas.
+    if (!periodoPronto(proximo.de, proximo.ate)) return
 
     const novos = new URLSearchParams()
     novos.set("de", proximo.de)

@@ -7,6 +7,7 @@ import { Topo } from "~/components/pdv/topo"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { CampoDia } from "~/components/campo-dia"
 import {
   diferencaRelevante,
   retiradaDaGaveta,
@@ -187,11 +188,10 @@ export default function Fechamento({ loaderData, actionData }: Route.ComponentPr
           <Badge variant="outline" className="font-mono text-[10px]">{eu.loja}</Badge>
 
           <div className="flex items-center gap-1">
-            <input
-              type="date"
-              value={dia}
+            <CampoDia
+              valor={dia}
               max={diaDeHoje()}
-              onChange={(e) => setParams({ dia: e.target.value })}
+              aoMudar={(dia) => setParams({ dia: dia })}
               className="h-9 rounded-lg border border-border bg-background px-2 text-sm outline-none focus-visible:border-ring"
             />
             {dia !== diaDeHoje() ? (

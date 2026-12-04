@@ -7,6 +7,7 @@ import { Atalho, Campo, ESTILO_CAMPO } from "~/components/pdv/filtros"
 import { Badge } from "~/components/ui/badge"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { CampoDia } from "~/components/campo-dia"
 import { db } from "~/lib/db.server"
 import { diaAtras, diaDeHoje, diaEmTexto, emDia } from "~/lib/dia"
 import { fichaDoProduto } from "~/lib/estoque.server"
@@ -351,20 +352,20 @@ function Ficha({
 
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <Campo rotulo="De">
-              <input
-                type="date"
-                value={de}
+              <CampoDia
+                valor={de}
                 max={ate || undefined}
-                onChange={(e) => filtrar({ de: e.target.value })}
+                podeLimpar
+                aoMudar={(dia) => filtrar({ de: dia })}
                 className={ESTILO_CAMPO}
               />
             </Campo>
             <Campo rotulo="Até">
-              <input
-                type="date"
-                value={ate}
+              <CampoDia
+                valor={ate}
                 min={de || undefined}
-                onChange={(e) => filtrar({ ate: e.target.value })}
+                podeLimpar
+                aoMudar={(dia) => filtrar({ ate: dia })}
                 className={ESTILO_CAMPO}
               />
             </Campo>

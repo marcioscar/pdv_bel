@@ -25,6 +25,12 @@ export function diaCompleto(valor: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(valor) && valor >= PRIMEIRO_DIA && valor <= "2100-12-31"
 }
 
+/** Período de filtro pronto para consultar: cada ponta vazia ou um dia completo, e na ordem. */
+export function periodoPronto(de: string, ate: string) {
+  const ok = (dia: string) => dia === "" || diaCompleto(dia)
+  return ok(de) && ok(ate) && !(de && ate && ate < de)
+}
+
 /**
  * A outra ponta, para o "tudo" de uma tela de VENCIMENTOS. Venda só tem passado;
  * conta a receber tem futuro, e um "todo o histórico" que parasse em hoje

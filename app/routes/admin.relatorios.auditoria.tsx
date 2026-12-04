@@ -4,6 +4,7 @@ import { ShieldAlert } from "lucide-react"
 import type { Route } from "./+types/admin.relatorios.auditoria"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { CampoDia } from "~/components/campo-dia"
 import { auditoriaDoCaixa } from "~/lib/auditoria.server"
 import { rotuloDoMovimento } from "~/lib/caixa"
 import { depoisDoDia, diaAtras, diaDeHoje, diaEmTexto, inicioDoDia } from "~/lib/dia"
@@ -112,17 +113,19 @@ export default function RelatorioAuditoria({ loaderData }: Route.ComponentProps)
               {a.rotulo}
             </Button>
           ))}
-          <Input
-            type="date"
-            value={de}
-            onChange={(e) => trocar({ de: e.target.value })}
+          <CampoDia
+            as={Input}
+            valor={de}
+            max={ate}
+            aoMudar={(dia) => trocar({ de: dia })}
             aria-label="Início do período"
             className="h-9 w-36 rounded-lg"
           />
-          <Input
-            type="date"
-            value={ate}
-            onChange={(e) => trocar({ ate: e.target.value })}
+          <CampoDia
+            as={Input}
+            valor={ate}
+            min={de}
+            aoMudar={(dia) => trocar({ ate: dia })}
             aria-label="Fim do período"
             className="h-9 w-36 rounded-lg"
           />
