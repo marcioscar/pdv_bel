@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link, useFetcher, useSearchParams } from "react-router"
-import { ArrowLeft, FileCheck, FileSearch, Truck } from "lucide-react"
+import { ArrowLeft, FileCheck, FileSearch, Printer, Truck, Undo2 } from "lucide-react"
 
 import type { Route } from "./+types/admin.notas-de-entrada.$notaId"
 import { Badge } from "~/components/ui/badge"
@@ -32,6 +32,13 @@ import {
   type ItemReconciliado,
 } from "~/lib/conciliacao.server"
 import { db } from "~/lib/db.server"
+import {
+  compraParaDevolver,
+  devolucoesDaCompra,
+  emitirDevolucaoDeCompra,
+  type LinhaDevolucaoCompra,
+} from "~/lib/nota-fiscal.server"
+import { MODALIDADES_FRETE, FRETE_SEM_TRANSPORTE } from "~/lib/fiscal"
 import { listarLojas } from "~/lib/lojas.server"
 import { recebidoPorProduto } from "~/lib/pedidos-compra.server"
 import { alterarPrecos, criarProduto, lerProduto, SOMENTE_ATIVOS } from "~/lib/produtos.server"
@@ -167,8 +174,34 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const entrouNoSistema = await oQueEntrouNoSistema(nota.id, itensDaNota)
 
+  // Devolução ao fornecedor: só com o XML completo, que é de onde saem itens,
+  // impostos e endereço do fornecedor.
+  const compra = temItens && nota.xml ? compraParaDevolver(nota.xml) : null
+  const devolucoes = compra ? await devolucoesDaCompra(nota.id) : []
+
   return {
     nota,
+    itensParaDevolver:
+      compra?.itens.map((i) => ({
+        nItem: i.nItem,
+        codigo: i.codigo,
+        descricao: i.descricao,
+        unidade: i.unidade,
+        quantidade: i.quantidade,
+        valorUnitario: i.valorUnitario,
+      })) ?? null,
+    fornecedorUf: compra?.fornecedor.uf ?? null,
+    devolucoes: devolucoes.map((d) => ({
+      id: d.id,
+      status: d.status,
+      numero: d.numero,
+      valorTotal: d.valorTotal,
+      caminhoDanfe: d.caminhoDanfe,
+      erro: d.erro,
+      criadaEm: d.criadaEm.toISOString(),
+      emitidaPor: d.emitidaPor,
+      observacao: d.observacao,
+    })),
     itensDaNota,
     freteDaNota: resumo?.vFrete ?? null,
     freteEditavel,
@@ -217,7 +250,12 @@ type RespostaCiencia =
   | { intencao: "ciencia"; ok: true; mensagem: string }
   | { intencao: "ciencia"; ok: false; erro: string }
 
+type RespostaDevolucao =
+  | { intencao: "devolverAoFornecedor"; ok: true; status: string }
+  | { intencao: "devolverAoFornecedor"; ok: false; erro: string }
+
 type RespostaAction =
+  | RespostaDevolucao
   | RespostaDespesas
   | RespostaEntrada
   | RespostaCiencia
@@ -315,6 +353,27 @@ export async function action({ request, params }: Route.ActionArgs): Promise<Res
 
   const form = await request.formData()
   const intencao = String(form.get("intencao") ?? "")
+
+  if (intencao === "devolverAoFornecedor") {
+    const daNota = await notaPorId(params.notaId)
+    if (!daNota || !eu.lojasPermitidas.includes(daNota.loja)) {
+      return { intencao: "devolverAoFornecedor", ok: false, erro: "Nota de outra loja" }
+    }
+    let linhas: LinhaDevolucaoCompra[] = []
+    try {
+      linhas = JSON.parse(String(form.get("linhas") ?? "[]"))
+    } catch {
+      linhas = []
+    }
+    const resultado = await emitirDevolucaoDeCompra(params.notaId, linhas, {
+      motivo: String(form.get("motivo") ?? ""),
+      modalidadeFrete: String(form.get("frete") ?? ""),
+      emitidaPor: eu.nome,
+    })
+    return resultado.ok
+      ? { intencao: "devolverAoFornecedor", ok: true, status: resultado.status }
+      : { intencao: "devolverAoFornecedor", ok: false, erro: resultado.erro }
+  }
 
   if (intencao === "ciencia") {
     const resultado = await darCiencia(String(form.get("notaId") ?? ""), eu.nome)
@@ -440,6 +499,9 @@ export default function DetalheNotaDeEntrada({ loaderData }: Route.ComponentProp
     percentuais,
     lojas,
     recebidoAntes,
+    itensParaDevolver,
+    fornecedorUf,
+    devolucoes,
   } = loaderData
 
   const [params, setParams] = useSearchParams()
@@ -580,6 +642,14 @@ export default function DetalheNotaDeEntrada({ loaderData }: Route.ComponentProp
         ) : null}
 
         {entrouNoSistema.length > 0 ? <EntrouNoSistema linhas={entrouNoSistema} /> : null}
+
+        {itensParaDevolver && itensParaDevolver.length > 0 ? (
+          <DevolucaoAoFornecedor
+            itens={itensParaDevolver}
+            fornecedorUf={fornecedorUf}
+            devolucoes={devolucoes}
+          />
+        ) : null}
 
         <div className="rounded-lg border p-4">
           <GerarDespesas
@@ -908,6 +978,220 @@ function LancadosAMao({
         {itens.length} {itens.length === 1 ? "item lançado" : "itens lançados"} — os produtos, o custo e o
         preço estão em “O que entrou no sistema”.
       </p>
+    </div>
+  )
+}
+
+type ItemParaDevolver = {
+  nItem: string
+  codigo: string
+  descricao: string
+  unidade: string
+  quantidade: number
+  valorUnitario: number
+}
+
+type DevolucaoEmitida = {
+  id: string
+  status: string
+  numero: string | null
+  valorTotal: number
+  caminhoDanfe: string | null
+  erro: string | null
+  criadaEm: string
+  emitidaPor: string | null
+  observacao: string | null
+}
+
+const ROTULO_STATUS: Record<string, string> = {
+  autorizado: "autorizada",
+  processando_autorizacao: "processando",
+  erro_autorizacao: "recusada",
+  cancelado: "cancelada",
+  denegado: "denegada",
+}
+
+/**
+ * NF-e de devolução de compra: a loja devolve ao fornecedor parte (ou toda) a
+ * mercadoria desta nota. Impostos, frete e desconto vão proporcionais à
+ * quantidade, calculados no servidor a partir do XML. Não mexe no estoque nem
+ * no contas a pagar.
+ */
+function DevolucaoAoFornecedor({
+  itens,
+  fornecedorUf,
+  devolucoes,
+}: {
+  itens: ItemParaDevolver[]
+  fornecedorUf: string | null
+  devolucoes: DevolucaoEmitida[]
+}) {
+  const fetcher = useFetcher<RespostaAction>()
+  const [aberto, setAberto] = useState(false)
+  const [quantidades, setQuantidades] = useState<Record<string, string>>({})
+  const [motivo, setMotivo] = useState("")
+  const [frete, setFrete] = useState<string>(FRETE_SEM_TRANSPORTE)
+
+  const enviando = fetcher.state !== "idle"
+  const resposta = fetcher.data?.intencao === "devolverAoFornecedor" ? fetcher.data : null
+
+  const linhas = itens
+    .map((i) => ({ item: i, quantidade: interpretarValor(quantidades[i.nItem] ?? "") ?? 0 }))
+    .filter((l) => l.quantidade > 0)
+  const excedida = linhas.find((l) => l.quantidade > l.item.quantidade)
+  const valorDosProdutos = linhas.reduce((soma, l) => soma + l.quantidade * l.item.valorUnitario, 0)
+  const pronto = linhas.length > 0 && !excedida && motivo.trim().length > 0
+
+  function emitir() {
+    const form = new FormData()
+    form.set("intencao", "devolverAoFornecedor")
+    form.set(
+      "linhas",
+      JSON.stringify(linhas.map((l) => ({ nItem: l.item.nItem, quantidade: l.quantidade })))
+    )
+    form.set("motivo", motivo)
+    form.set("frete", frete)
+    fetcher.submit(form, { method: "post" })
+  }
+
+  return (
+    <div className="rounded-lg border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Undo2 className="size-4 text-muted-foreground" aria-hidden />
+        <h2 className="text-sm font-semibold">Devolução ao fornecedor</h2>
+        {!aberto ? (
+          <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => setAberto(true)}>
+            Devolver itens
+          </Button>
+        ) : null}
+      </div>
+
+      {devolucoes.length > 0 ? (
+        <ul className="mt-3 space-y-1.5 text-xs">
+          {devolucoes.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Badge variant={d.status === "autorizado" ? "secondary" : d.status === "erro_autorizacao" ? "destructive" : "outline"}>
+                {ROTULO_STATUS[d.status] ?? d.status}
+              </Badge>
+              <span>
+                {d.numero ? `NF-e ${d.numero} · ` : ""}
+                {moeda(d.valorTotal)} · {new Date(d.criadaEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+                {d.emitidaPor ? ` · ${d.emitidaPor}` : ""}
+              </span>
+              {d.observacao ? <span className="text-muted-foreground">{d.observacao}</span> : null}
+              {d.caminhoDanfe ? (
+                <a
+                  href={d.caminhoDanfe}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+                >
+                  <Printer className="size-3.5" aria-hidden /> DANFE
+                </a>
+              ) : null}
+              {d.status === "erro_autorizacao" && d.erro ? (
+                <span className="basis-full text-destructive">{d.erro}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {aberto ? (
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Informe quanto volta de cada item. ICMS, ST, IPI, frete e desconto vão proporcionais ao que a
+            nota original trouxe. CFOP {fornecedorUf && fornecedorUf !== "DF" ? "6202 (6411 com ST)" : "5202 (5411 com ST)"}.
+            Não mexe no estoque nem no contas a pagar.
+          </p>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b bg-muted/40 text-left text-muted-foreground">
+                  <th className="px-2 py-1.5">Item</th>
+                  <th className="px-2 py-1.5">Descrição</th>
+                  <th className="px-2 py-1.5 text-right">Na nota</th>
+                  <th className="px-2 py-1.5 text-right">Unit.</th>
+                  <th className="w-28 px-2 py-1.5 text-right">Devolver</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itens.map((i) => {
+                  const digitado = interpretarValor(quantidades[i.nItem] ?? "") ?? 0
+                  return (
+                    <tr key={i.nItem} className="border-b last:border-0">
+                      <td className="px-2 py-1.5 text-muted-foreground">{i.nItem}</td>
+                      <td className="px-2 py-1.5">
+                        {i.descricao} <span className="text-muted-foreground">({i.codigo})</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        {formatarQuantidade(i.quantidade)} {i.unidade}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">{moeda(i.valorUnitario)}</td>
+                      <td className="px-2 py-1">
+                        <Input
+                          inputMode="decimal"
+                          value={quantidades[i.nItem] ?? ""}
+                          onChange={(e) => setQuantidades((q) => ({ ...q, [i.nItem]: e.target.value }))}
+                          placeholder="0"
+                          className={cn("h-7 text-right text-xs", digitado > i.quantidade && "border-destructive")}
+                        />
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex min-w-60 flex-1 flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">Motivo</span>
+              <Input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: produto com defeito" />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="text-muted-foreground">Frete</span>
+              <select
+                value={frete}
+                onChange={(e) => setFrete(e.target.value)}
+                className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm"
+              >
+                {MODALIDADES_FRETE.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.rotulo}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm">
+              Produtos: <b>{moeda(valorDosProdutos)}</b>
+              <span className="text-xs text-muted-foreground"> + impostos e despesas proporcionais</span>
+            </span>
+            <div className="ml-auto flex gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setAberto(false)} disabled={enviando}>
+                Fechar
+              </Button>
+              <Button type="button" size="sm" onClick={emitir} disabled={!pronto || enviando}>
+                {enviando ? "Emitindo…" : "Emitir NF-e de devolução"}
+              </Button>
+            </div>
+          </div>
+          {excedida ? (
+            <p className="text-xs text-destructive">
+              {excedida.item.descricao}: a nota tem só {formatarQuantidade(excedida.item.quantidade)} {excedida.item.unidade}.
+            </p>
+          ) : null}
+          {resposta && !resposta.ok ? <p className="text-xs text-destructive">{resposta.erro}</p> : null}
+          {resposta?.ok ? (
+            <p className="text-xs text-emerald-600">
+              Nota enviada — {ROTULO_STATUS[resposta.status] ?? resposta.status}. Ela aparece acima e em Notas emitidas.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }

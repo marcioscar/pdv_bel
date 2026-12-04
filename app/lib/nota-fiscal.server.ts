@@ -1,3 +1,4 @@
+import { XMLParser } from "fast-xml-parser"
 import { db } from "~/lib/db.server"
 import { enviarNfeAoAutorizar } from "~/lib/nota-email.server"
 import { limparDocumento, mesmaEmpresa } from "~/lib/documento"
@@ -971,4 +972,467 @@ export async function emitirDaDevolucao(
 export function notaDaDevolucao(devolucaoId: string) {
   if (!OBJECT_ID.test(devolucaoId)) return null
   return db.notaFiscalEmitida.findUnique({ where: { ref: `devolucao-${devolucaoId}` } })
+}
+
+/* ===================== Devolução de compra ao fornecedor ===================== */
+
+const parserDaCompra = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  removeNSPrefix: true,
+  // Texto continua texto: CNPJ com zero à esquerda e chave de 44 dígitos não
+  // sobrevivem à conversão automática para número.
+  parseTagValue: false,
+})
+
+/** Um item da nota do fornecedor, como a devolução precisa dele. */
+export type ItemDaCompra = {
+  /** `nItem` da nota original: é o que a referência item a item aponta. */
+  nItem: string
+  codigo: string
+  descricao: string
+  ncm: string
+  cest: string | null
+  ean: string | null
+  eanTributavel: string | null
+  unidade: string
+  quantidade: number
+  valorUnitario: number
+  unidadeTributavel: string
+  quantidadeTributavel: number
+  valorUnitarioTributavel: number
+  valorProduto: number
+  frete: number
+  seguro: number
+  desconto: number
+  outras: number
+  origem: string
+  /** CST ou CSOSN que o fornecedor usou — só para saber se havia ST. */
+  situacaoIcms: string
+  icmsBase: number
+  icmsAliquota: number
+  icmsValor: number
+  stModalidade: string | null
+  stMva: number
+  stBase: number
+  stAliquota: number
+  stValor: number
+  fcpStBase: number
+  fcpStPercentual: number
+  fcpStValor: number
+  ipiValor: number
+}
+
+export type CompraParaDevolver = {
+  chave: string
+  numero: string
+  serie: string
+  dataEmissao: string | null
+  fornecedor: {
+    nome: string
+    cnpj: string
+    ie: string | null
+    logradouro: string
+    numero: string
+    complemento: string | null
+    bairro: string
+    municipio: string
+    uf: string
+    cep: string
+  }
+  itens: ItemDaCompra[]
+}
+
+const numeroDe = (v: unknown) => (v == null || v === "" ? 0 : Number(v))
+const textoDe = (v: unknown) => (v == null ? "" : String(v))
+
+/** O XML completo da nota do fornecedor, lido para a devolução. */
+export function compraParaDevolver(xml: string): CompraParaDevolver | null {
+  const dados: any = parserDaCompra.parse(xml)
+  const infNFe = dados?.nfeProc?.NFe?.infNFe ?? dados?.NFe?.infNFe
+  if (!infNFe) return null
+
+  const id = textoDe(infNFe["@_Id"])
+  const emit = infNFe.emit ?? {}
+  const end = emit.enderEmit ?? {}
+  const det = infNFe.det
+  const itens = Array.isArray(det) ? det : det ? [det] : []
+
+  return {
+    chave: id.startsWith("NFe") ? id.slice(3) : id,
+    numero: textoDe(infNFe.ide?.nNF),
+    serie: textoDe(infNFe.ide?.serie),
+    dataEmissao: infNFe.ide?.dhEmi ? textoDe(infNFe.ide.dhEmi) : null,
+    fornecedor: {
+      nome: textoDe(emit.xNome),
+      cnpj: textoDe(emit.CNPJ ?? emit.CPF),
+      ie: emit.IE ? textoDe(emit.IE) : null,
+      logradouro: textoDe(end.xLgr),
+      numero: textoDe(end.nro) || "S/N",
+      complemento: end.xCpl ? textoDe(end.xCpl) : null,
+      bairro: textoDe(end.xBairro),
+      municipio: textoDe(end.xMun),
+      uf: textoDe(end.UF),
+      cep: textoDe(end.CEP),
+    },
+    itens: itens.map((item: any, i: number) => {
+      const prod = item.prod ?? {}
+      // O grupo do ICMS muda de nome com o CST (ICMS00, ICMS10, ICMSSN202…);
+      // os campos ficam um nível abaixo.
+      const icms: any = Object.values(item.imposto?.ICMS ?? {})[0] ?? {}
+      const ipi = item.imposto?.IPI?.IPITrib
+      const gtin = (v: unknown) => {
+        const t = textoDe(v)
+        return t && t !== "SEM GTIN" ? t : null
+      }
+      return {
+        nItem: textoDe(item["@_nItem"]) || String(i + 1),
+        codigo: textoDe(prod.cProd),
+        descricao: textoDe(prod.xProd),
+        ncm: textoDe(prod.NCM),
+        cest: prod.CEST ? textoDe(prod.CEST) : null,
+        ean: gtin(prod.cEAN),
+        eanTributavel: gtin(prod.cEANTrib),
+        unidade: textoDe(prod.uCom),
+        quantidade: numeroDe(prod.qCom),
+        valorUnitario: numeroDe(prod.vUnCom),
+        unidadeTributavel: textoDe(prod.uTrib) || textoDe(prod.uCom),
+        quantidadeTributavel: numeroDe(prod.qTrib) || numeroDe(prod.qCom),
+        valorUnitarioTributavel: numeroDe(prod.vUnTrib) || numeroDe(prod.vUnCom),
+        valorProduto: numeroDe(prod.vProd),
+        frete: numeroDe(prod.vFrete),
+        seguro: numeroDe(prod.vSeg),
+        desconto: numeroDe(prod.vDesc),
+        outras: numeroDe(prod.vOutro),
+        origem: textoDe(icms.orig) || "0",
+        situacaoIcms: textoDe(icms.CSOSN ?? icms.CST),
+        icmsBase: numeroDe(icms.vBC),
+        icmsAliquota: numeroDe(icms.pICMS),
+        icmsValor: numeroDe(icms.vICMS),
+        stModalidade: icms.modBCST != null ? textoDe(icms.modBCST) : null,
+        stMva: numeroDe(icms.pMVAST),
+        stBase: numeroDe(icms.vBCST),
+        stAliquota: numeroDe(icms.pICMSST),
+        stValor: numeroDe(icms.vICMSST),
+        fcpStBase: numeroDe(icms.vBCFCPST),
+        fcpStPercentual: numeroDe(icms.pFCPST),
+        fcpStValor: numeroDe(icms.vFCPST),
+        ipiValor: numeroDe(ipi?.vIPI),
+      }
+    }),
+  }
+}
+
+/** CST/CSOSN que dizem que a mercadoria veio com ICMS por substituição. */
+const SITUACOES_COM_ST = new Set(["10", "30", "60", "70", "201", "202", "203", "500"])
+
+function itemVeioComSt(item: ItemDaCompra) {
+  return item.stValor > 0 || SITUACOES_COM_ST.has(item.situacaoIcms)
+}
+
+/**
+ * CFOP da devolução de compra para revenda: 5202/6202, ou 5411/6411 quando a
+ * mercadoria entrou com ICMS-ST. Decisão a confirmar com o contador — é o que
+ * a prática comum usa para o Simples.
+ */
+function cfopDaDevolucaoDeCompra(item: ItemDaCompra, interestadual: boolean) {
+  const st = itemVeioComSt(item)
+  if (interestadual) return st ? "6411" : "6202"
+  return st ? "5411" : "5202"
+}
+
+export type LinhaDevolucaoCompra = { nItem: string; quantidade: number }
+
+export type ResultadoDevolucaoCompra =
+  | { ok: true; notaId: string; status: string }
+  | { ok: false; erro: string }
+
+/** O prefixo do `ref` das devoluções de uma nota recebida. */
+export function refDevolucaoCompra(notaRecebidaId: string) {
+  return `devcompra-${notaRecebidaId}-`
+}
+
+/**
+ * A NF-e que devolve ao fornecedor parte (ou toda) a mercadoria de uma nota
+ * que ele emitiu contra a loja.
+ *
+ * Saída (`tipo_documento: 1`), finalidade devolução (`4`), destinatário o
+ * fornecedor com os dados do próprio XML dele. Cada item repete código,
+ * descrição, NCM e preço da original, referencia o item de lá pela chave e
+ * pelo `nItem` (a regra item a item que derrubou a primeira devolução de
+ * venda com a rejeição 321), e leva PROPORCIONALMENTE à quantidade devolvida
+ * o que o fornecedor destacou: ICMS, ICMS-ST, FCP-ST, IPI (como IPI
+ * devolvido), frete, seguro, desconto e outras despesas. Assim o valor da
+ * nota bate com o que o fornecedor tem a abater.
+ *
+ * Não mexe no estoque nem em contas a pagar — escolha da rede: quem baixa a
+ * mercadoria e acerta o boleto faz isso à parte.
+ */
+export async function emitirDevolucaoDeCompra(
+  notaRecebidaId: string,
+  linhas: LinhaDevolucaoCompra[],
+  {
+    motivo,
+    modalidadeFrete,
+    emitidaPor,
+  }: { motivo: string; modalidadeFrete: string; emitidaPor: string }
+): Promise<ResultadoDevolucaoCompra> {
+  if (!OBJECT_ID.test(notaRecebidaId)) return { ok: false, erro: "Nota inválida" }
+  const recebida = await db.notaFiscalRecebida.findUnique({ where: { id: notaRecebidaId } })
+  if (!recebida) return { ok: false, erro: "Nota não encontrada" }
+  if (!recebida.xml || recebida.situacaoXml !== "completa") {
+    return { ok: false, erro: "A nota está só com o resumo — sem os itens do XML não há como devolver" }
+  }
+  const compra = compraParaDevolver(recebida.xml)
+  if (!compra || compra.chave.replace(/\D/g, "").length !== 44) {
+    return { ok: false, erro: "Não foi possível ler o XML da nota" }
+  }
+
+  const loja = await db.loja.findUnique({ where: { codigo: recebida.loja } })
+  if (!loja) return { ok: false, erro: `Loja ${recebida.loja} não cadastrada` }
+  if (!loja.emiteNotaFiscal) {
+    return { ok: false, erro: `${loja.nome} ainda não emite nota — ligue em Cadastros › Fiscal` }
+  }
+  const faltando = pendenciasDoEmitente(loja)
+  if (faltando.length > 0) {
+    return { ok: false, erro: `Cadastro fiscal de ${loja.codigo} incompleto: falta ${faltando.join(", ")}` }
+  }
+
+  const motivoLimpo = motivo.trim()
+  if (!motivoLimpo) return { ok: false, erro: "Informe o motivo da devolução" }
+  const frete = modalidadeFreteValida(modalidadeFrete) ? modalidadeFrete : FRETE_SEM_TRANSPORTE
+
+  const porItem = new Map(compra.itens.map((i) => [i.nItem, i]))
+  const escolhidas = linhas.filter((l) => Number.isFinite(l.quantidade) && l.quantidade > 0)
+  if (escolhidas.length === 0) return { ok: false, erro: "Escolha ao menos um item e a quantidade" }
+  for (const linha of escolhidas) {
+    const item = porItem.get(linha.nItem)
+    if (!item) return { ok: false, erro: `Item ${linha.nItem} não está na nota` }
+    if (linha.quantidade > item.quantidade + 1e-9) {
+      return {
+        ok: false,
+        erro: `${item.descricao}: a nota tem ${item.quantidade} ${item.unidade}, não dá para devolver ${linha.quantidade}`,
+      }
+    }
+  }
+
+  const ufDaLoja = (loja.uf ?? "DF").toUpperCase()
+  const interestadual = compra.fornecedor.uf.toUpperCase() !== ufDaLoja
+  const chave = compra.chave.replace(/\D/g, "")
+
+  const totais = { produtos: 0, frete: 0, seguro: 0, desconto: 0, outras: 0, st: 0, fcpSt: 0, ipi: 0 }
+
+  const items = escolhidas.map((linha, i) => {
+    const item = porItem.get(linha.nItem)!
+    // A fração da linha original que volta; tudo que é valor segue ela.
+    const fracao = item.quantidade > 0 ? linha.quantidade / item.quantidade : 0
+    const parte = (valor: number) => arredondar(valor * fracao)
+
+    const valorBruto = arredondar(linha.quantidade * item.valorUnitario)
+    const freteItem = parte(item.frete)
+    const seguroItem = parte(item.seguro)
+    const descontoItem = parte(item.desconto)
+    const outrasItem = parte(item.outras)
+    const stValor = parte(item.stValor)
+    const fcpStValor = parte(item.fcpStValor)
+    const ipiDevolvido = parte(item.ipiValor)
+
+    totais.produtos += valorBruto
+    totais.frete += freteItem
+    totais.seguro += seguroItem
+    totais.desconto += descontoItem
+    totais.outras += outrasItem
+    totais.st += stValor
+    totais.fcpSt += fcpStValor
+    totais.ipi += ipiDevolvido
+
+    return {
+      numero_item: i + 1,
+      chave_acesso_dfe_referenciado: chave,
+      numero_item_dfe_referenciado: item.nItem,
+      codigo_produto: item.codigo,
+      descricao: item.descricao,
+      // O GTIN repetido da nota do fornecedor; a SEFAZ confere no cadastro GS1.
+      codigo_barras_comercial: item.ean ?? "SEM GTIN",
+      codigo_barras_tributavel: item.eanTributavel ?? "SEM GTIN",
+      cfop: cfopDaDevolucaoDeCompra(item, interestadual),
+      codigo_ncm: item.ncm,
+      ...(item.cest ? { cest: item.cest } : {}),
+      unidade_comercial: item.unidade,
+      quantidade_comercial: linha.quantidade,
+      valor_unitario_comercial: item.valorUnitario,
+      unidade_tributavel: item.unidadeTributavel,
+      quantidade_tributavel: Number((item.quantidadeTributavel * fracao).toFixed(4)),
+      valor_unitario_tributavel: item.valorUnitarioTributavel,
+      valor_bruto: valorBruto,
+      ...(freteItem > 0 ? { valor_frete: freteItem } : {}),
+      ...(seguroItem > 0 ? { valor_seguro: seguroItem } : {}),
+      ...(descontoItem > 0 ? { valor_desconto: descontoItem } : {}),
+      ...(outrasItem > 0 ? { valor_outras_despesas: outrasItem } : {}),
+      inclui_no_total: 1,
+      icms_origem: item.origem,
+      // 900: "outros" do Simples, o que permite repetir o ICMS e o ST que o
+      // fornecedor destacou.
+      icms_situacao_tributaria: "900",
+      ...(item.icmsValor > 0
+        ? {
+            icms_modalidade_base_calculo: 3,
+            icms_base_calculo: parte(item.icmsBase),
+            icms_aliquota: item.icmsAliquota,
+            icms_valor: parte(item.icmsValor),
+          }
+        : {}),
+      ...(stValor > 0
+        ? {
+            icms_modalidade_base_calculo_st: item.stModalidade ?? "4",
+            ...(item.stMva > 0 ? { icms_margem_valor_adicionado_st: item.stMva } : {}),
+            icms_base_calculo_st: parte(item.stBase),
+            icms_aliquota_st: item.stAliquota,
+            icms_valor_st: stValor,
+          }
+        : {}),
+      ...(fcpStValor > 0
+        ? {
+            fcp_base_calculo_st: parte(item.fcpStBase),
+            fcp_percentual_st: item.fcpStPercentual,
+            fcp_valor_st: fcpStValor,
+          }
+        : {}),
+      ...(ipiDevolvido > 0
+        ? {
+            percentual_devolvido: arredondar(fracao * 100),
+            valor_ipi_devolvido: ipiDevolvido,
+          }
+        : {}),
+      pis_situacao_tributaria: PIS_COFINS_SIMPLES,
+      cofins_situacao_tributaria: PIS_COFINS_SIMPLES,
+    }
+  })
+
+  for (const chaveTotal of Object.keys(totais) as (keyof typeof totais)[]) {
+    totais[chaveTotal] = arredondar(totais[chaveTotal])
+  }
+  const valorTotal = arredondar(
+    totais.produtos + totais.frete + totais.seguro + totais.outras - totais.desconto +
+      totais.st + totais.fcpSt + totais.ipi
+  )
+
+  const f = compra.fornecedor
+  const destinatario = {
+    nome_destinatario: ate60(f.nome),
+    ...(f.cnpj.length === 14 ? { cnpj_destinatario: f.cnpj } : { cpf_destinatario: f.cnpj }),
+    indicador_inscricao_estadual_destinatario: indicadorDeIe(f.ie),
+    ...(f.ie && f.ie !== "ISENTO" ? { inscricao_estadual_destinatario: f.ie } : {}),
+    logradouro_destinatario: ate60(f.logradouro),
+    numero_destinatario: ate60(f.numero),
+    ...(f.complemento ? { complemento_destinatario: ate60(f.complemento) } : {}),
+    bairro_destinatario: ate60(f.bairro),
+    municipio_destinatario: ate60(f.municipio),
+    uf_destinatario: f.uf,
+    cep_destinatario: f.cep,
+    consumidor_final: consumidorFinal(f.ie),
+  }
+
+  const dataOriginal = compra.dataEmissao
+    ? new Date(compra.dataEmissao).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
+    : ""
+
+  const payload = {
+    data_emissao: dataComFuso(new Date()),
+    natureza_operacao: "DEVOLUCAO DE COMPRA PARA COMERCIALIZACAO",
+    tipo_documento: 1,
+    finalidade_emissao: 4,
+    // Referência só no item, como na devolução de venda: as duas juntas são a
+    // rejeição 1010.
+    // 0: "não se aplica" — não há comprador presente numa devolução.
+    presenca_comprador: "0",
+    modalidade_frete: frete,
+    local_destino: interestadual ? "2" : "1",
+    cnpj_emitente: loja.cnpj,
+    nome_emitente: loja.razaoSocial,
+    inscricao_estadual_emitente: loja.inscricaoEstadual,
+    valor_produtos: totais.produtos,
+    ...(totais.frete > 0 ? { valor_frete: totais.frete } : {}),
+    ...(totais.seguro > 0 ? { valor_seguro: totais.seguro } : {}),
+    ...(totais.desconto > 0 ? { valor_desconto: totais.desconto } : {}),
+    ...(totais.outras > 0 ? { valor_outras_despesas: totais.outras } : {}),
+    ...(totais.ipi > 0 ? { valor_ipi_devolvido: totais.ipi } : {}),
+    valor_total: valorTotal,
+    informacoes_adicionais_contribuinte: [
+      ehSimples(loja.regimeTributario) ? AVISO_SIMPLES : "",
+      `Devolucao referente a NF-e ${compra.numero}/${compra.serie}${dataOriginal ? ` de ${dataOriginal}` : ""}, chave ${chave}.`,
+      `Motivo: ${motivoLimpo}.`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+    ...destinatario,
+    items,
+  }
+
+  /*
+   * Uma nota recebida pode ter mais de uma devolução (devolve um item hoje,
+   * outro semana que vem). A última que deu erro é reaproveitada — reenviar o
+   * mesmo `ref` é o que a Focus espera depois de corrigir —, senão abre a próxima.
+   */
+  const prefixo = refDevolucaoCompra(notaRecebidaId)
+  const anteriores = await db.notaFiscalEmitida.findMany({
+    where: { ref: { startsWith: prefixo } },
+    orderBy: { criadaEm: "desc" },
+  })
+  const comErro = anteriores.find((n) => n.status === "erro_autorizacao")
+  const ref = comErro?.ref ?? `${prefixo}${anteriores.length + 1}`
+
+  const ambiente = ambienteFocus()
+  const nota = await db.notaFiscalEmitida.upsert({
+    where: { ref },
+    create: {
+      ref,
+      modelo: "nfe",
+      ambiente,
+      loja: loja.codigo,
+      destinatarioNome: f.nome,
+      destinatarioCpfCnpj: f.cnpj,
+      valorTotal,
+      observacao: motivoLimpo,
+      freteModalidade: frete,
+      emitidaPor,
+    },
+    update: {
+      status: "processando_autorizacao",
+      erro: null,
+      ambiente,
+      emitidaPor,
+      valorTotal,
+      observacao: motivoLimpo,
+      freteModalidade: frete,
+    },
+  })
+
+  try {
+    const resposta = await emitirNota(loja.codigo, "nfe", ref, payload)
+    const dados = daResposta(resposta)
+    await db.notaFiscalEmitida.update({ where: { id: nota.id }, data: dados })
+    return { ok: true, notaId: nota.id, status: dados.status }
+  } catch (erro) {
+    const desfecho = await desfechoDepoisDaFalha(loja.codigo, "nfe", ref, erro)
+    if (desfecho) {
+      await db.notaFiscalEmitida.update({ where: { id: nota.id }, data: desfecho })
+      return { ok: true, notaId: nota.id, status: desfecho.status }
+    }
+    const mensagem = erro instanceof ErroFocus ? erro.message : "Falha ao falar com a Focus NFe"
+    await db.notaFiscalEmitida.update({
+      where: { id: nota.id },
+      data: { status: "erro_autorizacao", erro: mensagem },
+    })
+    return { ok: false, erro: mensagem }
+  }
+}
+
+/** As devoluções já emitidas (ou tentadas) de uma nota recebida. */
+export function devolucoesDaCompra(notaRecebidaId: string) {
+  if (!OBJECT_ID.test(notaRecebidaId)) return Promise.resolve([])
+  return db.notaFiscalEmitida.findMany({
+    where: { ref: { startsWith: refDevolucaoCompra(notaRecebidaId) } },
+    orderBy: { criadaEm: "asc" },
+  })
 }
