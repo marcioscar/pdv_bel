@@ -244,6 +244,7 @@ function externoComoRecebivel(b: ExternoCru) {
     clienteNome: b.pagadorNome,
     clienteCpfCnpj: b.pagadorCpfCnpj,
     vendaCancelada: false,
+    pixNaChave: null,
   }
 }
 
@@ -313,6 +314,8 @@ async function comOPagador(cobrancas: CobrancaCrua[]) {
       // Boleto vivo de venda cancelada é problema, não detalhe: a tela precisa
       // poder gritar em vez de mostrar a linha como qualquer outra.
       vendaCancelada: Boolean(venda?.canceladaEm),
+      /** Pix na entrega pago direto na chave: a sugestão ou o registro da baixa. */
+      pixNaChave: cobranca.pixNaChave ?? null,
     }
   })
 }

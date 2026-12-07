@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { data, Link, useNavigation, useSearchParams } from "react-router"
+import { data, Link, useFetcher, useNavigation, useSearchParams } from "react-router"
 import { FileText, Loader2, Printer, Search, Wallet } from "lucide-react"
 
 import type { Route } from "./+types/admin.contas-a-receber"
@@ -21,6 +21,7 @@ import {
 import { imprimirDocumento } from "~/lib/impressao"
 import { listarLojas } from "~/lib/lojas.server"
 import { baixarNaLoja } from "~/lib/boletos-externos.server"
+import { confirmarPixNaChave } from "~/lib/pix-na-chave.server"
 import { interpretarValor, moeda } from "~/lib/moeda"
 import {
   estaEmAberto,
@@ -73,6 +74,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 export async function action({ request }: Route.ActionArgs) {
   const eu = await exigirGerente(request, "verContasAReceber")
   const form = await request.formData()
+  // O pix que o cliente fez na chave, achado pela vigia só pelo nome: o gerente
+  // confirma que é dele.
+  if (form.get("intencao") === "baixarPixNaChave") {
+    const r = await confirmarPixNaChave(String(form.get("id") ?? ""), eu.nome)
+    return r.ok
+      ? { ok: true as const, baixa: r.mensagem }
+      : data({ ok: false as const, erro: r.erro }, { status: 400 })
+  }
   if (form.get("intencao") !== "baixar") {
     return data({ ok: false as const, erro: "Ação desconhecida" }, { status: 400 })
   }
@@ -560,6 +569,9 @@ function Linha({ conta, hoje }: { conta: RecebivelConsultado; hoje: string }) {
             em {new Date(conta.pagoEm).toLocaleDateString("pt-BR")}
           </span>
         ) : null}
+        {conta.pixNaChave && !emAberto ? (
+          <span className="block text-[11px] text-muted-foreground">pix na chave</span>
+        ) : null}
       </td>
 
       <td className="px-2 py-2.5">
@@ -592,6 +604,13 @@ function Linha({ conta, hoje }: { conta: RecebivelConsultado; hoje: string }) {
         ) : null}
       </td>
     </tr>
+    {emAberto && conta.pixNaChave ? (
+      <tr className="border-b border-border bg-amber-50 dark:bg-amber-950/20">
+        <td colSpan={9} className="px-3 py-2">
+          <SugestaoPixNaChave id={conta.id} pix={conta.pixNaChave} />
+        </td>
+      </tr>
+    ) : null}
     {baixando ? (
       <tr className="border-b border-border bg-muted/30">
         <td colSpan={9} className="px-3 py-2">
@@ -603,5 +622,42 @@ function Linha({ conta, hoje }: { conta: RecebivelConsultado; hoje: string }) {
       </tr>
     ) : null}
     </>
+  )
+}
+
+/**
+ * A vigia achou no extrato um pix do mesmo valor, feito direto na chave por
+ * alguém com o nome do cliente — mas sem o CPF/CNPJ da venda para confirmar
+ * sozinha. Quem decide é o gerente.
+ */
+function SugestaoPixNaChave({
+  id,
+  pix,
+}: {
+  id: string
+  pix: NonNullable<RecebivelConsultado["pixNaChave"]>
+}) {
+  const baixa = useFetcher<{ ok: true; baixa: string } | { ok: false; erro: string }>()
+  const enviando = baixa.state !== "idle"
+  const resposta = baixa.state === "idle" ? baixa.data : undefined
+  const em = new Date(pix.em)
+  return (
+    <baixa.Form method="post" className="flex flex-wrap items-center gap-2 text-xs">
+      <input type="hidden" name="intencao" value="baixarPixNaChave" />
+      <input type="hidden" name="id" value={id} />
+      <span>
+        <strong>Possível pagamento:</strong> pix de {moeda(pix.valor)}
+        {pix.pagador ? ` de ${pix.pagador}` : ""} em {em.toLocaleDateString("pt-BR")} às{" "}
+        {em.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}, direto na chave.
+      </span>
+      <Button type="submit" size="xs" disabled={enviando}>
+        {enviando ? "Baixando no Inter…" : "Baixar com este pix"}
+      </Button>
+      {resposta ? (
+        <span className={cn("w-full", resposta.ok ? "font-medium" : "text-destructive")} role="status">
+          {resposta.ok ? resposta.baixa : resposta.erro}
+        </span>
+      ) : null}
+    </baixa.Form>
   )
 }

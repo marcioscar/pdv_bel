@@ -37,6 +37,8 @@ export type EscopoInter =
   | "pix.write"
   | "webhook.read"
   | "webhook.write"
+  /** Só leitura do extrato: a vigia procura o Pix na entrega pago direto na chave. */
+  | "extrato.read"
 
 type Config = {
   baseUrl: string
@@ -294,6 +296,7 @@ const ESCOPOS_DO_APP: EscopoInter[] = [
   "pix.write",
   "webhook.read",
   "webhook.write",
+  "extrato.read",
 ]
 
 /** Se algum escopo não estiver liberado, o pedido inteiro falha; aí pedimos só o necessário. */

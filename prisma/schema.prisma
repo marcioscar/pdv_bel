@@ -374,6 +374,12 @@ model Cobranca {
   /// Quando alguém deu ciente do aviso. Sem ele o aviso fica no topo.
   vistoEm           DateTime?
 
+  /// Só no Pix na entrega: o pix que o cliente fez DIRETO NA CHAVE, por fora do
+  /// QR, achado no extrato do Inter pela vigia (`pix-na-chave.server`). Com o
+  /// CPF/CNPJ igual ao da venda a baixa é automática e isto fica como registro;
+  /// só pelo nome é uma sugestão que o gerente confirma em Contas a receber.
+  pixNaChave        PixNaChave?
+
   @@unique([vendaId, parcela])
   @@index([vendaNumero])
   @@index([loja])
@@ -756,6 +762,21 @@ model PixPendente {
 /// Itens ficam embutidos na venda: são imutáveis depois do fechamento e nunca
 /// consultados fora dela. Preço e descrição são copiados para o histórico não
 /// mudar quando o cadastro do produto mudar.
+/// Um pix recebido direto na chave, como veio no extrato do Inter. Ver
+/// `Cobranca.pixNaChave`.
+type PixNaChave {
+  /// `idTransacao` do extrato: um pix só paga uma cobrança.
+  idTransacao String
+  valor       Float
+  /// Quando entrou na conta.
+  em          DateTime
+  pagador     String?
+  /// CPF/CNPJ de quem pagou, só dígitos.
+  documento   String?
+  /// "documento" (CPF/CNPJ igual ao da venda: baixa automática) ou "nome" (sugestão).
+  pelo        String
+}
+
 /// Uma linha do pagamento dividido: quanto entrou por uma forma.
 type VendaPagamento {
   forma String

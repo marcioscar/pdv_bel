@@ -11,6 +11,7 @@ import {
 import { FORMA_MISTA } from "~/lib/pdv"
 import { conferirVenda, registrarVenda, type PedidoRecebido } from "~/lib/vendas.server"
 import { conferirPixDasEntregas } from "~/lib/pix-entrega.server"
+import { procurarPixNaChave } from "~/lib/pix-na-chave.server"
 
 /**
  * A fila dos Pix do balcão que esperam pagamento.
@@ -348,7 +349,15 @@ export function ligarVigiaDoPix() {
        * balcão, e o webhook já avisa na hora. Esta volta é a rede embaixo — e
        * é ela que move a cobrança para ATRASADO e EXPIRADO com os dias.
        */
-      if (voltas++ % 60 === 0) await conferirPixDasEntregas()
+      // Conta a volta antes: se uma conferência falhar, a próxima não repete na hora.
+      const volta = voltas++
+      if (volta % 60 === 0) await conferirPixDasEntregas()
+      /*
+       * A cada 30 minutos, o Pix na entrega que o cliente pagou direto na
+       * chave, sem o QR: só o extrato mostra. Depois da conferência acima, que
+       * já tira da lista o que foi pago pelo QR.
+       */
+      if (volta % 360 === 0) await procurarPixNaChave()
     } catch (erro) {
       console.error("[pix vigia]", erro instanceof Error ? erro.message : erro)
     } finally {
