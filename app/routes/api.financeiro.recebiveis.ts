@@ -1,6 +1,7 @@
 import type { Route } from "./+types/api.financeiro.recebiveis"
 import { baixarNaLoja } from "~/lib/boletos-externos.server"
 import { diaDeHoje } from "~/lib/dia"
+import { folhaDeRecebiveis } from "~/lib/documento-recebiveis.server"
 import { baixadoPeloFinanceiro, recusarSemChaveDoFinanceiro } from "~/lib/financeiro-api.server"
 import { listarLojas } from "~/lib/lojas.server"
 import { interpretarValor } from "~/lib/moeda"
@@ -23,9 +24,18 @@ export async function loader({ request }: Route.LoaderArgs) {
   if (recusa) return recusa
 
   const lojas = await listarLojas()
+  const url = new URL(request.url)
+
+  // A folha de conferência (a de /admin/contas-a-receber/impressao), com o
+  // mesmo filtro da tela, emitida por "Financeiro · <usuario>".
+  if (url.searchParams.get("documento") === "impressao") {
+    const quem = (url.searchParams.get("usuario") ?? "").trim().slice(0, 60)
+    return folhaDeRecebiveis(url, lojas.map((l) => l.codigo), quem ? `Financeiro · ${quem}` : "Financeiro")
+  }
+
   // O financeiro vê a rede inteira.
   const filtro = lerFiltroRecebiveis(
-    new URL(request.url),
+    url,
     lojas.map((l) => l.codigo)
   )
   const consulta = await consultarRecebiveis(filtro)

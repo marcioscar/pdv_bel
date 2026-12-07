@@ -6,6 +6,7 @@ import {
   pagamentosRecentes,
   resumoDosBoletos,
 } from "~/lib/boletos-externos.server"
+import { folhaDeInadimplentes } from "~/lib/documento-inadimplentes.server"
 import { baixadoPeloFinanceiro, recusarSemChaveDoFinanceiro } from "~/lib/financeiro-api.server"
 import { listarLojas } from "~/lib/lojas.server"
 import { interpretarValor } from "~/lib/moeda"
@@ -15,14 +16,23 @@ import { interpretarValor } from "~/lib/moeda"
  * /admin/inadimplentes (quem deve, expirados, resumo, últimos pagamentos), a
  * baixa na loja e o "Atualizar do Inter" dos boletos do sistema antigo. Chave:
  * ver `financeiro-api.server`.
+ *
+ * Com `?documento=impressao` devolve a folha de impressão (a de
+ * /admin/inadimplentes/impressao), emitida por "Financeiro · <usuario>".
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const recusa = recusarSemChaveDoFinanceiro(request)
   if (recusa) return recusa
 
   const lojas = (await listarLojas()).map((l) => l.codigo)
-  const pedida = new URL(request.url).searchParams.get("loja") ?? ""
+  const url = new URL(request.url)
+  const pedida = url.searchParams.get("loja") ?? ""
   const loja = lojas.includes(pedida) ? pedida : null
+
+  if (url.searchParams.get("documento") === "impressao") {
+    const quem = (url.searchParams.get("usuario") ?? "").trim().slice(0, 60)
+    return folhaDeInadimplentes(loja, quem ? `Financeiro · ${quem}` : "Financeiro")
+  }
 
   const [devedores, expirados, resumo, pagamentos] = await Promise.all([
     inadimplentes({ loja }),
