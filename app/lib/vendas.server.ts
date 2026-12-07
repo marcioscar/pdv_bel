@@ -1485,6 +1485,7 @@ export async function consultarVendas(filtro: FiltroVendas) {
     where: { vendaId: { in: pagina.map((venda) => venda.id) } },
     orderBy: { parcela: "asc" },
     select: {
+      id: true,
       vendaId: true,
       parcela: true,
       parcelas: true,

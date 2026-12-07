@@ -127,10 +127,11 @@ export default [
   route("produtos/:produtoId/compras", "routes/produto.compras.tsx"),
   route("cep/:cep", "routes/cep.tsx"),
   route("cnpj/:cnpj", "routes/cnpj.tsx"),
-  // Contas a receber, Inadimplentes e Vendas para o sistema financeiro (chave FINANCEIRO_API_KEY).
+  // Contas a receber, Inadimplentes, Vendas e o login do sistema financeiro (chave FINANCEIRO_API_KEY).
   route("api/financeiro/recebiveis", "routes/api.financeiro.recebiveis.ts"),
   route("api/financeiro/inadimplentes", "routes/api.financeiro.inadimplentes.ts"),
   route("api/financeiro/vendas", "routes/api.financeiro.vendas.ts"),
+  route("api/financeiro/entrar", "routes/api.financeiro.entrar.ts"),
   // Uma URL por conta do Inter (MATRIZ, NRT, SDS). A rota sem conta continua para
   // não quebrar o webhook já registrado.
   // O aviso da Focus de que a SEFAZ respondeu. Uma URL só para NF-e e NFC-e: o
