@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto"
 
 /**
  * A chave das rotas `/api/financeiro/*`, que o sistema financeiro (brassacoAdm)
- * usa para mostrar Contas a receber e Inadimplentes e dar baixa pelo PDV.
+ * usa para mostrar Contas a receber, Inadimplentes e Vendas e agir pelo PDV.
  *
  * Sem sessão: o financeiro manda `Authorization: Bearer <FINANCEIRO_API_KEY>`.
  * Sem a variável no servidor, as rotas ficam desligadas (503).
