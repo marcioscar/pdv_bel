@@ -245,13 +245,15 @@ export async function emitirDaVenda(
    * A frase do Simples é exigida por lei e não pode ser substituída pelo recado
    * do vendedor: as duas coisas convivem no mesmo campo, uma depois da outra.
    */
-  // O pagamento vem primeiro: é o que o cliente procura na NF-e. A NFC-e já
-  // imprime a forma de pagamento no próprio cupom.
+  // Depois da observação, o pagamento: é o que o cliente procura na NF-e. A
+  // NFC-e já imprime a forma de pagamento no próprio cupom.
   const pagamento = modelo === "nfe" ? condicaoPorExtenso(venda) : ""
+  // A observação vem primeiro e com rótulo: solta no meio do texto (um número
+  // de pedido, por exemplo) ninguém a achava no DANFE.
   const informacoes = [
+    observacao ? `OBS: ${observacao.replace(/[.\s]+$/, "")}.` : "",
     pagamento,
     ehSimples(loja.regimeTributario) ? AVISO_SIMPLES : "",
-    observacao,
   ]
     .filter(Boolean)
     .join(" ")
