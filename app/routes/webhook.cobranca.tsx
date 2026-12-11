@@ -77,7 +77,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     // interessa — e nem daria para consultar, porque não sabemos a conta.
     const nossa = await db.cobranca.findUnique({
       where: { codigoSolicitacao },
-      select: { conta: true, situacao: true, baixadoEm: true },
+      select: { conta: true, situacao: true, baixadoEm: true, nossoNumero: true },
     })
     if (!nossa) {
       /*
@@ -114,6 +114,11 @@ export async function action({ request, params }: Route.ActionArgs) {
     try {
       const detalhe = await consultarCobranca(codigoSolicitacao, nossa.conta)
       situacaoReal = detalhe.cobranca?.situacao
+      // Completa o nosso número que a emissão não chegou a gravar.
+      const nossoNumero = detalhe.boleto?.nossoNumero?.trim()
+      if (nossoNumero && !nossa.nossoNumero) {
+        await db.cobranca.updateMany({ where: { codigoSolicitacao }, data: { nossoNumero } })
+      }
     } catch (erro) {
       falhouConsulta = true
       console.error(

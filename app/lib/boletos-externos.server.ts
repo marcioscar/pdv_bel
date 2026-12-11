@@ -178,10 +178,14 @@ export async function buscarBoletosNoInter(): Promise<ResultadoDaBusca> {
   const lojas = await db.loja.findMany({ select: { conta: true } })
   const contas = [...new Set(lojas.map((l) => l.conta))].filter(interConfigurado)
 
-  const doPdv = new Set(
-    (await db.cobranca.findMany({ select: { codigoSolicitacao: true } })).map(
-      (c) => c.codigoSolicitacao
-    )
+  const cobrancasDoPdv = await db.cobranca.findMany({
+    select: { id: true, codigoSolicitacao: true, nossoNumero: true },
+  })
+  const doPdv = new Set(cobrancasDoPdv.map((c) => c.codigoSolicitacao))
+  // Boleto do PDV gravado sem nosso número (o Inter devolveu a linha antes dele):
+  // a lista do Inter traz o número, e aqui ele é completado.
+  const semNossoNumero = new Map(
+    cobrancasDoPdv.filter((c) => !c.nossoNumero).map((c) => [c.codigoSolicitacao, c.id])
   )
 
   const umAnoAtras = diaAtras(365)
@@ -201,6 +205,14 @@ export async function buscarBoletosNoInter(): Promise<ResultadoDaBusca> {
           : []),
       ].filter((i) => i.cobranca?.codigoSolicitacao && i.cobranca.dataVencimento)
       for (const i of itens) trazidos.add(i.cobranca.codigoSolicitacao!)
+
+      for (const i of itens) {
+        const id = semNossoNumero.get(i.cobranca.codigoSolicitacao!)
+        const nossoNumero = i.boleto?.nossoNumero?.trim()
+        if (!id || !nossoNumero) continue
+        await db.cobranca.update({ where: { id }, data: { nossoNumero } })
+        semNossoNumero.delete(i.cobranca.codigoSolicitacao!)
+      }
 
       const deFora = itens.filter((i) => !doPdv.has(i.cobranca.codigoSolicitacao!))
       resultado.ignoradosDoPdv += itens.length - deFora.length

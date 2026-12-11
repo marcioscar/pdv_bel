@@ -197,7 +197,9 @@ export async function aguardarEmissao(
 
   for (let i = 0; i < tentativas; i++) {
     ultima = await consultarCobranca(codigoSolicitacao, conta)
-    if (ultima.boleto?.linhaDigitavel) return ultima
+    // O nosso número às vezes chega uma consulta depois da linha (visto em 11 de
+    // 203 boletos); sem ele, o financeiro não acha o pagamento no extrato.
+    if (ultima.boleto?.linhaDigitavel && ultima.boleto.nossoNumero) return ultima
     await new Promise((r) => setTimeout(r, intervaloMs))
   }
 
