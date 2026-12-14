@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { data, redirect, useFetcher } from "react-router"
+import { data, redirect, useFetcher, useRevalidator, type ShouldRevalidateFunctionArgs } from "react-router"
 
 import type { Route } from "./+types/pdv"
 import type { loader as loaderPixPendentes } from "./pix.pendentes"
@@ -964,11 +964,20 @@ async function emitirNaVenda(vendaId: string, operador: string) {
   }
 }
 
-// O catálogo não muda durante o expediente; revalidar depois de cada venda
-// reenviaria os mil e poucos produtos sem motivo. Recarregar a página atualiza.
-export function shouldRevalidate() {
-  return false
+/**
+ * Revalidar depois de cada venda reenviaria os mil e poucos produtos sem
+ * motivo, então gravação e navegação não recarregam o catálogo. Só a
+ * atualização periódica do caixa (`useRevalidator`, ver `CATALOGO_A_CADA`)
+ * passa: é a única que chega sem formulário e para a mesma URL.
+ */
+export function shouldRevalidate({ formMethod, currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
+  return !formMethod && currentUrl.href === nextUrl.href
 }
+
+/** De quanto em quanto tempo o caixa parado busca o catálogo de novo. */
+const CATALOGO_A_CADA = 5 * 60_000
+/** Ao voltar para a aba, atualiza se a última busca tiver mais que isto. */
+const CATALOGO_AO_VOLTAR = 60_000
 
 type Aviso = { texto: string; tipo: "erro" | "sucesso" } | null
 
@@ -1060,8 +1069,8 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
   // feita no combobox de lá.
   const [cadastroDireto, setCadastroDireto] = useState(false)
   const [clienteErro, setClienteErro] = useState<string | null>(null)
-  // Clientes criados nesta sessão: o loader não revalida (shouldRevalidate=false)
-  // para não reenviar o catálogo inteiro, então mantemos os novos aqui.
+  // Clientes criados nesta sessão: o loader só revalida de tempos em tempos
+  // (ver `CATALOGO_A_CADA`), então os novos ficam aqui até a próxima busca.
   const [novosClientes, setNovosClientes] = useState<ClienteResumo[]>([])
   // Condição escolhida na venda a prazo. Fica guardada para o painel mostrar o
   // prazo enquanto a venda é fechada; o servidor recalcula as datas na gravação.
@@ -1168,7 +1177,12 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
   const [vistosAgora, setVistosAgora] = useState<string[]>([])
 
   const todosClientes = useMemo(
-    () => [...clientes, ...novosClientes].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    // Depois de uma atualização do catálogo, o cliente criado aqui já vem do
+    // servidor também: sem o filtro, apareceria duas vezes.
+    () =>
+      [...clientes, ...novosClientes.filter((novo) => !clientes.some((c) => c.id === novo.id))].sort((a, b) =>
+        a.nome.localeCompare(b.nome, "pt-BR")
+      ),
     [clientes, novosClientes]
   )
 
@@ -1860,6 +1874,41 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
       avisar(avisos.join(" · "), faltaram.length > 0 || (pedido.origem === "repeticao" && !atuais) ? "erro" : "sucesso")
     })
   }, [avisar, clientes, produtos, retomada])
+
+  /**
+   * O catálogo se atualiza sozinho: a cada `CATALOGO_A_CADA` e ao voltar para a
+   * aba. Só com o caixa parado — carrinho vazio e nada digitado —, para um
+   * preço não mudar no meio de uma venda e a busca não piscar enquanto o
+   * operador escreve. Quem está vendendo pega a atualização na venda seguinte.
+   */
+  const revalidador = useRevalidator()
+  const ultimaBusca = useRef(Date.now())
+  const parado = venda.itens.length === 0 && entrada === ""
+  const paradoRef = useRef(parado)
+  paradoRef.current = parado
+  const revalidadorRef = useRef(revalidador)
+  revalidadorRef.current = revalidador
+  useEffect(() => {
+    ultimaBusca.current = Date.now()
+  }, [produtos])
+  useEffect(() => {
+    function atualizar(minimo: number) {
+      if (document.visibilityState !== "visible") return
+      if (!paradoRef.current || revalidadorRef.current.state !== "idle") return
+      if (Date.now() - ultimaBusca.current < minimo) return
+      ultimaBusca.current = Date.now()
+      void revalidadorRef.current.revalidate()
+    }
+    const relogio = window.setInterval(() => atualizar(CATALOGO_A_CADA), 30_000)
+    const aoVoltar = () => atualizar(CATALOGO_AO_VOLTAR)
+    document.addEventListener("visibilitychange", aoVoltar)
+    window.addEventListener("focus", aoVoltar)
+    return () => {
+      window.clearInterval(relogio)
+      document.removeEventListener("visibilitychange", aoVoltar)
+      window.removeEventListener("focus", aoVoltar)
+    }
+  }, [])
 
   /**
    * Consulta o pagamento enquanto o QR está na tela.
