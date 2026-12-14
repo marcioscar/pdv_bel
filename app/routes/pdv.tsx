@@ -1772,52 +1772,93 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
   useEffect(() => {
     if (!retomada || jaRetomou.current) return
     jaRetomou.current = true
+    const pedido = retomada
 
-    // O que o estoque não cobre mais: entre o pedido e a liberação do gerente
-    // pode ter passado uma venda no outro caixa, e o carrinho volta pelo que a
-    // loja tem AGORA.
-    const faltaram: string[] = []
-    for (const item of retomada.itens) {
-      const produto = produtos.find((p) => p.id === item.produtoId)
-      // Produto desativado desde o pedido simplesmente não volta: vendê-lo agora
-      // seria ressuscitar do carrinho o que saiu do catálogo.
-      if (!produto) continue
-
-      // Volta inteiro; o que passar do estoque fica negativo, com aviso.
-      if (passaDoEstoque(produto.estoque, item.quantidade)) faltaram.push(produto.descricao)
-      despachar({ tipo: "adicionar", produto, quantidade: item.quantidade })
-    }
-    if (retomada.desconto > 0) {
-      despachar({ tipo: "definirDesconto", valor: retomada.desconto })
-    }
-    if (retomada.clienteId) {
-      const escolhido = clientes.find((c) => c.id === retomada.clienteId)
-      if (escolhido) setCliente(escolhido)
-    }
     /*
-     * Só a autorização carrega liberação. O pedido repetido é um carrinho como
-     * outro qualquer: se ele esbarrar numa trava — desconto, cliente devendo —,
-     * passa pelo gerente como passaria se tivesse sido digitado agora.
+     * O pedido repetido pergunta o preço de AGORA ao servidor. O catálogo desta
+     * aba foi carregado quando o caixa abriu e não revalida (ver
+     * `shouldRevalidate`): se o escritório reajustou algo depois, o carrinho
+     * mostraria o preço velho enquanto a gravação cobra o novo. Se a consulta
+     * falhar, segue com o catálogo da aba e avisa — a gravação reprecifica de
+     * todo jeito, então o risco é só a tela mostrar outro total.
      */
-    if (retomada.origem === "autorizacao") setAutorizacaoId(retomada.id)
+    async function precosDeAgora() {
+      if (pedido.origem !== "repeticao" || pedido.itens.length === 0) return null
+      try {
+        const ids = pedido.itens.map((item) => item.produtoId).join(",")
+        const resposta = await fetch(`/precos/atuais?ids=${ids}`, { headers: { Accept: "application/json" } })
+        if (!resposta.ok) return null
+        const corpo = (await resposta.json()) as {
+          precos: { id: string; preco: number; precoCombo: number | null; quantidadeCombo: number | null }[]
+        }
+        return new Map(corpo.precos.map((p) => [p.id, p]))
+      } catch {
+        return null
+      }
+    }
 
-    const quando = retomada.quando
-      ? new Date(retomada.quando).toLocaleDateString("pt-BR")
-      : null
+    void precosDeAgora().then((atuais) => {
+      // O que o estoque não cobre mais: entre o pedido e a liberação do gerente
+      // pode ter passado uma venda no outro caixa, e o carrinho volta pelo que a
+      // loja tem AGORA.
+      const faltaram: string[] = []
+      let reajustados = 0
+      for (const item of pedido.itens) {
+        const doCatalogo = produtos.find((p) => p.id === item.produtoId)
+        // Produto desativado desde o pedido simplesmente não volta: vendê-lo agora
+        // seria ressuscitar do carrinho o que saiu do catálogo.
+        if (!doCatalogo) continue
 
-    const feito =
-      retomada.origem === "autorizacao"
-        ? "Venda liberada pelo gerente — carrinho retomado"
-        : retomada.numero === null
-          ? `Pedido do sistema antigo (${quando}) no carrinho — confira antes de fechar`
-          : `Pedido da venda #${retomada.numero} (${quando}) no carrinho — confira antes de fechar`
+        const agora = atuais?.get(item.produtoId)
+        const produto = agora
+          ? {
+              ...doCatalogo,
+              preco: agora.preco,
+              precoCombo: agora.precoCombo,
+              quantidadeCombo: agora.quantidadeCombo,
+            }
+          : doCatalogo
+        if (agora && agora.preco !== doCatalogo.preco) reajustados++
 
-    avisar(
-      faltaram.length > 0
-        ? `${feito} · sem estoque suficiente, vai ficar negativo: ${faltaram.join(", ")}`
-        : feito,
-      faltaram.length > 0 ? "erro" : "sucesso"
-    )
+        // Volta inteiro; o que passar do estoque fica negativo, com aviso.
+        if (passaDoEstoque(produto.estoque, item.quantidade)) faltaram.push(produto.descricao)
+        despachar({ tipo: "adicionar", produto, quantidade: item.quantidade })
+      }
+      if (pedido.desconto > 0) {
+        despachar({ tipo: "definirDesconto", valor: pedido.desconto })
+      }
+      if (pedido.clienteId) {
+        const escolhido = clientes.find((c) => c.id === pedido.clienteId)
+        if (escolhido) setCliente(escolhido)
+      }
+      /*
+       * Só a autorização carrega liberação. O pedido repetido é um carrinho como
+       * outro qualquer: se ele esbarrar numa trava — desconto, cliente devendo —,
+       * passa pelo gerente como passaria se tivesse sido digitado agora.
+       */
+      if (pedido.origem === "autorizacao") setAutorizacaoId(pedido.id)
+
+      const quando = pedido.quando ? new Date(pedido.quando).toLocaleDateString("pt-BR") : null
+
+      const feito =
+        pedido.origem === "autorizacao"
+          ? "Venda liberada pelo gerente — carrinho retomado"
+          : pedido.numero === null
+            ? `Pedido do sistema antigo (${quando}) no carrinho com os preços de hoje — confira antes de fechar`
+            : `Pedido da venda #${pedido.numero} (${quando}) no carrinho com os preços de hoje — confira antes de fechar`
+
+      const avisos = [feito]
+      if (pedido.origem === "repeticao" && !atuais) {
+        avisos.push("não deu para consultar os preços atuais; aperte F5 antes de fechar")
+      } else if (reajustados > 0) {
+        avisos.push(
+          `${reajustados} ${reajustados === 1 ? "preço mudou" : "preços mudaram"} desde que o caixa abriu — aperte F5 para atualizar a busca`
+        )
+      }
+      if (faltaram.length > 0) avisos.push(`sem estoque suficiente, vai ficar negativo: ${faltaram.join(", ")}`)
+
+      avisar(avisos.join(" · "), faltaram.length > 0 || (pedido.origem === "repeticao" && !atuais) ? "erro" : "sucesso")
+    })
   }, [avisar, clientes, produtos, retomada])
 
   /**

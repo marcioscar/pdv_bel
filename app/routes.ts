@@ -44,6 +44,8 @@ export default [
   route("pix/:txid/qrcode", "routes/pix.qrcode.tsx"),
   // Dados, não tela: o aviso do canto do caixa pergunta por aqui.
   route("pix/pendentes", "routes/pix.pendentes.tsx"),
+  // Dados: o preço de agora, para o carrinho repetido não usar o catálogo da aba.
+  route("precos/atuais", "routes/precos.atuais.tsx"),
 
   // Escritório: o layout de admin cobra a permissão declarada em lib/permissoes.
   ...prefix("admin", [
