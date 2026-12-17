@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client"
 
 import { db } from "~/lib/db.server"
 import { arredondar, avisoDeQuantidade, quantidadeAceita } from "~/lib/moeda"
+import { ultimoCustoPorProduto } from "~/lib/compras.server"
 import { saldosPorProdutoELoja } from "~/lib/estoque.server"
 import { saldosEmTransito } from "~/lib/transferencias.server"
 import { diasDeCobertura, quantoComprar, urgencia, type Urgencia } from "~/lib/compras"
@@ -65,6 +66,11 @@ export async function criarPedido(entrada: {
     },
   })
   const custoPorProduto = new Map(fornecimentos.map((f) => [f.produtoId, f.ultimoCusto]))
+  // O produto ligado ao fornecedor só pelo cadastro: vale o último custo pago a
+  // qualquer um, o mesmo que a tela mostrou (ver `catalogoDoFornecedor`).
+  const custoConhecido = await ultimoCustoPorProduto(
+    entrada.itens.map((i) => i.produtoId).filter((id) => !custoPorProduto.has(id))
+  )
 
   const itens: {
     produtoId: string
@@ -86,14 +92,18 @@ export async function criarPedido(entrada: {
       }
     }
 
-    // Sem fornecimento registrado deste fornecedor para este produto, o preço de
-    // venda é a única referência disponível — melhor um número aproximado no
+    // Sem custo deste fornecedor nem de nenhum outro, o preço de venda é a única
+    // referência disponível — melhor um número aproximado no
     // papel do que um campo em branco que trava a gravação.
     const digitado =
       typeof pedido.custoUnitario === "number" && pedido.custoUnitario > 0
         ? pedido.custoUnitario
         : null
-    const custoUnitario = digitado ?? custoPorProduto.get(pedido.produtoId) ?? produto.preco
+    const custoUnitario =
+      digitado ??
+      custoPorProduto.get(pedido.produtoId) ??
+      custoConhecido.get(pedido.produtoId) ??
+      produto.preco
     const quantidade = arredondar(pedido.quantidade)
 
     itens.push({
@@ -160,7 +170,8 @@ export type ItemDoFornecedor = {
   /** Aceita pedir 1,5 — o produto é vendido fracionado. */
   vendeFracionado: boolean
   custoUnitario: number
-  ultimaCompra: Date
+  /** null quando o vínculo é só o do cadastro: nunca se comprou dele por aqui. */
+  ultimaCompra: Date | null
   /** O que já foi comprado deste fornecedor — mede relevância, não urgência. */
   quantidadeTotal: number
   /** Se este é o fornecedor principal do produto, ou uma alternativa. */
@@ -235,9 +246,30 @@ async function ultimoPedidoPorProduto(fornecedorId: string) {
  * Produto que ele já forneceu mas nunca teve venda registrada entra do mesmo
  * jeito, só sem sugestão — o gerente pode pedir por conhecimento do negócio
  * mesmo sem o sistema ter medido consumo ainda.
+ *
+ * Entra também o produto cujo CADASTRO aponta para este fornecedor, mesmo sem
+ * compra registrada dele — a mesma regra do filtro da tela de Estoque. O custo
+ * é o último pago a qualquer fornecedor.
  */
 export async function catalogoDoFornecedor(fornecedorId: string): Promise<ItemDoFornecedor[]> {
-  const fornecimentos = await db.fornecimento.findMany({ where: { fornecedorId } })
+  const [comprados, doCadastro] = await Promise.all([
+    db.fornecimento.findMany({ where: { fornecedorId } }),
+    db.produto.findMany({ where: { fornecedorId, ativo: true }, select: { id: true, preco: true } }),
+  ])
+  const jaComprados = new Set(comprados.map((f) => f.produtoId))
+  const soNoCadastro = doCadastro.filter((p) => !jaComprados.has(p.id))
+  const custoConhecido = await ultimoCustoPorProduto(soNoCadastro.map((p) => p.id))
+
+  const fornecimentos = [
+    ...comprados,
+    ...soNoCadastro.map((p) => ({
+      produtoId: p.id,
+      ultimoCusto: custoConhecido.get(p.id) ?? p.preco,
+      ultimaCompra: null,
+      quantidadeTotal: 0,
+      principal: true,
+    })),
+  ]
   if (fornecimentos.length === 0) return []
 
   const produtoIds = fornecimentos.map((f) => f.produtoId)
