@@ -106,6 +106,7 @@ export async function action({ request }: Route.ActionArgs) {
     operador: eu.nome,
     operadorId: eu.id,
     dia: diaDeHoje(),
+    formaDaCompra: String(form.get("formaDaCompra") ?? "") || null,
   })
 
   if (!resultado.ok) return data({ ok: false as const, erro: resultado.erro }, { status: 400 })
@@ -129,6 +130,8 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
   const [buscaCliente, setBuscaCliente] = useState("")
   const [linhas, setLinhas] = useState<Linha[]>(() => [linhaVazia()])
   const [motivo, setMotivo] = useState("")
+  /** Só no consumidor final: cartão não volta em dinheiro da gaveta. */
+  const [formaDaCompra, setFormaDaCompra] = useState<"dinheiro" | "pix" | "cartao" | null>(null)
 
   const fetcher = useFetcher<typeof action>()
   const gravando = fetcher.state !== "idle"
@@ -196,7 +199,10 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
   const repetido =
     new Set(validas.map((l) => l.produto!.id)).size !== validas.length
 
-  const quem = cliente !== null || (consumidorFinal && aberto)
+  const semCadastro = consumidorFinal && !cliente
+  const quem =
+    cliente !== null ||
+    (consumidorFinal && aberto && (formaDaCompra === "dinheiro" || formaDaCompra === "pix"))
   const pronto =
     !gravando && quem && validas.length > 0 && !comErro && !repetido && motivo.trim() !== ""
 
@@ -205,6 +211,7 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
     fetcher.submit(
       {
         clienteId: cliente?.id ?? "",
+        formaDaCompra: semCadastro ? (formaDaCompra ?? "") : "",
         motivo,
         itens: JSON.stringify(
           validas.map((l) => ({ produtoId: l.produto!.id, quantidade: l.quantidade, preco: l.preco }))
@@ -337,7 +344,10 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
               size="xs"
               variant="outline"
               className="rounded-lg"
-              onClick={() => setConsumidorFinal(false)}
+              onClick={() => {
+                setConsumidorFinal(false)
+                setFormaDaCompra(null)
+              }}
             >
               Trocar
             </Button>
@@ -393,6 +403,44 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
           </div>
         )}
       </section>
+
+      {semCadastro ? (
+        <section className="mt-4">
+          <h2 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Como o cliente pagou a compra
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["dinheiro", "Dinheiro"],
+                ["pix", "Pix"],
+                ["cartao", "Cartão (débito ou crédito)"],
+              ] as const
+            ).map(([valor, rotulo]) => (
+              <Button
+                key={valor}
+                type="button"
+                size="sm"
+                variant={formaDaCompra === valor ? "default" : "outline"}
+                className="rounded-lg"
+                onClick={() => setFormaDaCompra(valor)}
+              >
+                {rotulo}
+              </Button>
+            ))}
+          </div>
+          {formaDaCompra === "cartao" ? (
+            <p className="mt-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+              Compra no cartão não volta em dinheiro da gaveta. Ache a venda em{" "}
+              <Link to="/vendas" className="font-medium underline">
+                Vendas
+              </Link>{" "}
+              e cancele, estornando na maquininha — ou cadastre o cliente para ele levar
+              crédito na loja.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="mt-4">
         <h2 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -527,6 +575,10 @@ export default function DevolucaoSemVenda({ loaderData }: Route.ComponentProps) 
           <span className="text-xs text-muted-foreground">
             Falta escolher o cliente, ou consumidor final
           </span>
+        ) : semCadastro && formaDaCompra === null ? (
+          <span className="text-xs text-muted-foreground">Falta dizer como o cliente pagou</span>
+        ) : semCadastro && formaDaCompra === "cartao" ? (
+          <span className="text-xs text-destructive">Compra no cartão: cancele a venda</span>
         ) : !motivo.trim() && validas.length > 0 ? (
           <span className="text-xs text-muted-foreground">Falta dizer por que voltou</span>
         ) : null}

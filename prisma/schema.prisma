@@ -1082,6 +1082,11 @@ model Devolucao {
   /// A venda nova em que o valor foi abatido, quando a devolução entrou no
   /// fechamento de uma compra (a troca no balcão). Diferente de `vendaId`, que
   /// é a venda de onde a mercadoria SAIU: esta é a venda que ela ajudou a pagar.
+  /// Na devolução sem venda do consumidor final: como ele disse que pagou a
+  /// compra ("dinheiro" | "pix"). Cartão não chega a ser gravado — é recusado,
+  /// porque o dinheiro da gaveta somado ao estorno da maquininha devolveria duas
+  /// vezes (caso da venda 2195 da SDS, 18/12/2026).
+  formaDaCompra String?
   vendaAbatidaId     String? @db.ObjectId
   vendaAbatidaNumero Int?
 

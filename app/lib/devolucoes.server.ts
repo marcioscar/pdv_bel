@@ -483,6 +483,12 @@ export async function gravarDevolucaoNaVenda(
  * - **Não há nota de devolução**: ela referencia a nota de origem, e aqui não
  *   existe uma.
  */
+/** O que o consumidor final pode ter usado e ainda receber em dinheiro. */
+const FORMAS_DA_COMPRA = ["dinheiro", "pix"]
+
+export const ERRO_CARTAO =
+  "Compra paga no cartão não volta em dinheiro. Ache a venda em Vendas e cancele (com o estorno na maquininha), ou cadastre o cliente para ele levar crédito na loja."
+
 export async function registrarDevolucaoSemVenda(entrada: {
   loja: string
   /** Null é consumidor final: o valor sai em dinheiro, não em crédito. */
@@ -493,9 +499,23 @@ export async function registrarDevolucaoSemVenda(entrada: {
   operadorId: string
   /** O dia do caixa, para a saída em dinheiro do consumidor final. */
   dia: string
+  /** Como o consumidor final pagou a compra. Obrigatório quando não há cliente. */
+  formaDaCompra?: string | null
 }): Promise<ResultadoDevolucao> {
   const motivo = entrada.motivo.trim()
   if (!motivo) return { ok: false, erro: "Diga por que a mercadoria voltou" }
+
+  /*
+   * Compra no cartão não volta em dinheiro da gaveta. O caminho é estornar na
+   * maquininha E cancelar a venda no PDV; dar dinheiro além disso devolve duas
+   * vezes, e mesmo sem estorno deixa o PDV e a maquininha contando histórias
+   * diferentes. O cliente cadastrado continua podendo levar crédito na loja.
+   */
+  const formaDaCompra = entrada.clienteId ? null : (entrada.formaDaCompra ?? "")
+  if (formaDaCompra === "cartao") return { ok: false, erro: ERRO_CARTAO }
+  if (formaDaCompra !== null && !FORMAS_DA_COMPRA.includes(formaDaCompra)) {
+    return { ok: false, erro: "Diga como o cliente pagou a compra" }
+  }
 
   let cliente: { id: string; nome: string; cpfCnpj: string } | null = null
   if (entrada.clienteId) {
@@ -538,6 +558,7 @@ export async function registrarDevolucaoSemVenda(entrada: {
         total,
         motivo,
         operador: entrada.operador,
+        formaDaCompra,
       },
     })
 
