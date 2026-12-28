@@ -100,6 +100,7 @@ export default [
     // com a sidebar junto. A guarda de gerente é cobrada na própria rota.
     route("contas-a-receber/impressao", "routes/contas-a-receber.impressao.tsx"),
     route("inadimplentes/impressao", "routes/inadimplentes.impressao.tsx"),
+    route("estoque-negativo/impressao", "routes/estoque-negativo.impressao.tsx"),
     // O ZIP dos XMLs do mês: arquivo, não tela.
     route("contador/zip", "routes/contador.zip.tsx"),
   ]),

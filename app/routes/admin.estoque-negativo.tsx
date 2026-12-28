@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { data, Link, useFetcher } from "react-router"
-import { Check, PackageX } from "lucide-react"
+import { Check, Loader2, PackageX, Printer } from "lucide-react"
 
 import type { Route } from "./+types/admin.estoque-negativo"
 import { Badge } from "~/components/ui/badge"
@@ -11,6 +11,7 @@ import {
   DIAS_DE_AVISO,
   negativosAgora,
 } from "~/lib/estoque-negativo.server"
+import { imprimirDocumento } from "~/lib/impressao"
 import { quantidade as formatarQuantidade } from "~/lib/moeda"
 import { exigirGerente } from "~/lib/sessao.server"
 import { cn } from "~/lib/utils"
@@ -66,6 +67,19 @@ export default function EstoqueNegativo({ loaderData }: Route.ComponentProps) {
   const todos = useFetcher<typeof action>()
   // Ciência dada nesta tela: o selo aparece na hora, antes de a página recarregar.
   const [cientesAgora, setCientesAgora] = useState<string[]>([])
+  const [gerando, setGerando] = useState(false)
+  const [erroDaFolha, setErroDaFolha] = useState<string | null>(null)
+
+  // Abre a caixa de impressão do navegador — ali se escolhe a impressora ou
+  // "Salvar como PDF".
+  async function imprimir() {
+    setGerando(true)
+    setErroDaFolha(null)
+    const problema = await imprimirDocumento("/admin/estoque-negativo/impressao")
+    setGerando(false)
+    if (problema) setErroDaFolha(problema)
+  }
+
   const pendentes = avisos.filter((a) => !a.cienteEm && !cientesAgora.includes(a.id))
 
   return (
@@ -136,12 +150,30 @@ export default function EstoqueNegativo({ loaderData }: Route.ComponentProps) {
       </section>
 
       <section className="mt-8">
-        <h2 className="text-sm font-semibold">
-          Negativos agora
-          <Badge variant="secondary" className="ml-2">
-            {negativos.length}
-          </Badge>
-        </h2>
+        <div className="flex items-center gap-3">
+          <h2 className="text-sm font-semibold">
+            Negativos agora
+            <Badge variant="secondary" className="ml-2">
+              {negativos.length}
+            </Badge>
+          </h2>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="ml-auto rounded-lg"
+            disabled={gerando || negativos.length === 0}
+            onClick={imprimir}
+          >
+            {gerando ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />}
+            {gerando ? "Gerando…" : "Imprimir / PDF"}
+          </Button>
+        </div>
+        {erroDaFolha ? (
+          <p role="alert" className="mt-1 text-xs text-destructive">
+            {erroDaFolha}
+          </p>
+        ) : null}
         <p className="mt-1 text-xs text-muted-foreground">
           Calculado do estoque, não dos avisos: some sozinho quando a entrada da mercadoria é
           lançada (nota de entrada, AF ou entrada manual).
