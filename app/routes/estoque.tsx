@@ -71,7 +71,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   // a escolha sempre vazia.
   const comProduto = new Set([...fornecedoresPorProduto.values()].flat())
 
-  const produtos = cadastro.map((produto) => {
+  // Serviço não tem prateleira: apareceria para sempre como "sem estoque".
+  const produtos = cadastro.filter((p) => !p.servico).map((produto) => {
     const porLoja = saldos.get(produto.id)
     const saldoPorLoja: Record<string, number> = {}
     let rede = 0

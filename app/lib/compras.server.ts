@@ -107,7 +107,8 @@ export async function listaDeCompra(opcoes: { incluirSuficientes?: boolean } = {
     const produto = porId.get(politica.produtoId)
     // Produto desativado depois do último cálculo: a política sobrevive ao
     // cadastro, mas não faz sentido sugerir compra do que saiu do catálogo.
-    if (!produto) continue
+    // Serviço não se compra para a prateleira.
+    if (!produto || produto.servico) continue
 
     const porLojaMapa = saldos.get(politica.produtoId) ?? new Map<string, number>()
     const porLoja = Object.fromEntries(porLojaMapa)

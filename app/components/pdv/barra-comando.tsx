@@ -156,13 +156,11 @@ export function BarraComando({
 									<span
 										className={cn(
 											"w-24 shrink-0 text-right font-mono text-[11px] tabular-nums",
-											produto.estoque <= 0
+											produto.estoque <= 0 && !produto.servico
 												? "text-destructive"
 												: "text-muted-foreground",
 										)}>
-										{produto.estoque <= 0
-											? "sem estoque"
-											: `${quantidade(produto.estoque)} em estoque`}
+										{textoDoEstoque(produto)}
 									</span>
 									<EstoqueNaRede produto={produto} className='hidden w-44 md:flex' />
 									<Badge
@@ -186,6 +184,11 @@ export function BarraComando({
 			) : null}
 		</div>
 	);
+}
+
+function textoDoEstoque(produto: ProdutoCatalogo) {
+	if (produto.servico) return "serviço";
+	return produto.estoque <= 0 ? "sem estoque" : `${quantidade(produto.estoque)} em estoque`;
 }
 
 /**
@@ -214,11 +217,9 @@ function Previa({
 			<span
 				className={cn(
 					"shrink-0 font-mono tabular-nums",
-					produto.estoque <= 0 ? "font-semibold text-destructive" : "text-muted-foreground",
+					produto.estoque <= 0 && !produto.servico ? "font-semibold text-destructive" : "text-muted-foreground",
 				)}>
-				{produto.estoque <= 0
-					? "sem estoque"
-					: `${quantidade(produto.estoque)} em estoque`}
+				{textoDoEstoque(produto)}
 			</span>
 			<EstoqueNaRede produto={produto} className='hidden lg:flex' />
 			<span className='shrink-0 font-mono tabular-nums'>
@@ -245,6 +246,8 @@ function EstoqueNaRede({
 }) {
 	const outras = produto.estoqueNaRede ?? [];
 	if (outras.length === 0) return null;
+	// Serviço não está em loja nenhuma; o espaço fica, para as colunas alinharem.
+	if (produto.servico) return <span className={className} />;
 	return (
 		<span
 			className={cn(

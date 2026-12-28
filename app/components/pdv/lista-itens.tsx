@@ -5,7 +5,7 @@ import { Badge } from "~/components/ui/badge";
 import { Kbd } from "~/components/ui/kbd";
 import { cn } from "~/lib/utils";
 import { moeda, quantidade as formatarQuantidade } from "~/lib/moeda";
-import { precoAplicado, type ItemVenda } from "~/lib/pdv";
+import { passaDoEstoque, precoAplicado, type ItemVenda } from "~/lib/pdv";
 
 type Props = {
 	itens: ItemVenda[];
@@ -80,7 +80,7 @@ export function ListaItens({ itens, indiceAtivo, onSelecionar, aoCusto = false }
 				<tbody>
 					{itens.map((item, indice) => {
 						const ativo = indice === indiceAtivo;
-						const semEstoque = item.quantidade > item.estoque;
+						const semEstoque = passaDoEstoque(item, item.quantidade);
 						const { preco, combo } = precoAplicado(item, item.quantidade, { aoCusto });
 						return (
 							<tr
@@ -100,13 +100,20 @@ export function ListaItens({ itens, indiceAtivo, onSelecionar, aoCusto = false }
 								<td className='px-2 py-3'>
 									<div className='font-medium'>{item.descricao}</div>
 									<div className='mt-0.5 font-mono text-[11px] text-muted-foreground'>
-										cód. {item.codigo} · estoque{" "}
-										<span
-											className={cn(
-												semEstoque && "font-semibold text-destructive",
-											)}>
-											{formatarQuantidade(item.estoque)}
-										</span>
+										cód. {item.codigo} ·{" "}
+										{item.servico ? (
+											"serviço"
+										) : (
+											<>
+												estoque{" "}
+												<span
+													className={cn(
+														semEstoque && "font-semibold text-destructive",
+													)}>
+													{formatarQuantidade(item.estoque)}
+												</span>
+											</>
+										)}
 									</div>
 								</td>
 								<td className='px-2 py-3'>

@@ -19,6 +19,11 @@ export type ProdutoEntrada = {
   quantidadeCombo: number | null
   /** Aceita 3,5 / 1,375 na venda, devolução, transferência e inventário. */
   vendeFracionado: boolean
+  /**
+   * Serviço: não controla estoque. `undefined` = quem gravou não conhece o campo
+   * e a marca fica como está.
+   */
+  servico?: boolean
   ncm: string | null
   /**
    * Tributação própria, quando difere do padrão da loja. Vazios na esmagadora
@@ -153,6 +158,7 @@ export function lerProduto(form: FormData): ProdutoEntrada | { erro: string } {
     // Checkbox: só chega quando marcado. A entrada de nota, que cria produto
     // pelo mesmo `lerProduto` sem esse campo, cria como peça inteira.
     vendeFracionado: form.get("vendeFracionado") === "on",
+    servico: form.get("servico") === "on",
     ncm: ncm || null,
     origemFiscal: origemFiscal || null,
     cfop: cfop || null,

@@ -28,6 +28,8 @@ export type ProdutoCatalogo = {
   estoqueNaRede?: { loja: string; saldo: number }[]
   /** Aceita 3,5 / 1,375 em vez de só peças inteiras (ver `quantidadeAceita`). */
   vendeFracionado?: boolean
+  /** Serviço: não controla estoque, então não há saldo de que avisar. */
+  servico?: boolean
 }
 
 export type ItemVenda = {
@@ -47,6 +49,8 @@ export type ItemVenda = {
    */
   estoque: number
   vendeFracionado?: boolean
+  /** Serviço: não controla estoque, então não há saldo de que avisar. */
+  servico?: boolean
 }
 
 /** O que basta para saber quanto custa: o produto e quantas se leva. */
@@ -119,10 +123,13 @@ export type AcaoVenda =
  * Não é mais um teto (decisão do Marcio, 14/10/2026): a mercadoria pode ter
  * chegado sem a entrada lançada, e a venda segue com o saldo ficando negativo.
  * Serve para a tela AVISAR — a linha fica vermelha e o gerente é avisado na
- * gravação (ver estoque-negativo.server).
+ * gravação (ver estoque-negativo.server). Serviço nunca passa: não tem estoque.
  */
-export function passaDoEstoque(estoque: number, quantidade: number) {
-  return quantidade > estoque
+export function passaDoEstoque(
+  item: { estoque: number; servico?: boolean },
+  quantidade: number
+) {
+  return !item.servico && quantidade > item.estoque
 }
 
 function limitar(indice: number, total: number) {
@@ -164,6 +171,7 @@ export function reduzirVenda(estado: EstadoVenda, acao: AcaoVenda): EstadoVenda 
           quantidade: entra,
           estoque: produto.estoque,
           vendeFracionado: produto.vendeFracionado ?? false,
+          servico: produto.servico ?? false,
         },
       ]
       return { ...estado, itens, indiceAtivo: itens.length - 1 }

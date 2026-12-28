@@ -12,6 +12,12 @@ import { arredondarQuantidade } from "~/lib/moeda"
  * que há entrada a lançar.
  */
 
+/** Os produtos que são serviço: sem entrada de mercadoria, negativo não quer dizer nada. */
+async function idsDeServico() {
+  const servicos = await db.produto.findMany({ where: { servico: true }, select: { id: true } })
+  return servicos.map((s) => s.id)
+}
+
 /**
  * Depois de gravado o documento: confere o saldo de cada produto na loja e
  * registra aviso para os que ficaram negativos. Nunca lança — o documento já
@@ -35,9 +41,9 @@ export async function registrarAvisosDeNegativo(entrada: {
 
     const produtos = await db.produto.findMany({
       where: { id: { in: negativos.map((i) => i.produtoId) } },
-      select: { id: true, codigo: true, descricao: true, unidade: true },
+      select: { id: true, codigo: true, descricao: true, unidade: true, servico: true },
     })
-    const porId = new Map(produtos.map((p) => [p.id, p]))
+    const porId = new Map(produtos.filter((p) => !p.servico).map((p) => [p.id, p]))
 
     const avisos = negativos.flatMap((i) => {
       const p = porId.get(i.produtoId)
@@ -76,7 +82,7 @@ export const DIAS_DE_AVISO = 60
 export async function avisosRecentes(lojas: string[]) {
   const desde = new Date(Date.now() - DIAS_DE_AVISO * 86_400_000)
   const avisos = await db.avisoEstoqueNegativo.findMany({
-    where: { loja: { in: lojas }, criadoEm: { gte: desde } },
+    where: { loja: { in: lojas }, criadoEm: { gte: desde }, produtoId: { notIn: await idsDeServico() } },
     orderBy: { criadoEm: "desc" },
     take: 1000,
   })
@@ -91,7 +97,7 @@ export async function avisosRecentes(lojas: string[]) {
 export async function negativosAgora(lojas: string[]) {
   const grupos = await db.movimentoEstoque.groupBy({
     by: ["produtoId", "loja"],
-    where: { loja: { in: lojas } },
+    where: { loja: { in: lojas }, produtoId: { notIn: await idsDeServico() } },
     _sum: { quantidade: true },
   })
   const abaixo = grupos.filter((g) => arredondarQuantidade(g._sum.quantidade ?? 0) < 0)
@@ -129,8 +135,12 @@ export async function darCiencia(entrada: { ids: string[] | "todos"; lojas: stri
 }
 
 /** Para o menu e o painel: quantos avisos esperam ciência. */
-export function contarAvisosPendentes(lojas: string[]) {
+export async function contarAvisosPendentes(lojas: string[]) {
   return db.avisoEstoqueNegativo.count({
-    where: { loja: { in: lojas }, OR: [{ cienteEm: null }, { cienteEm: { isSet: false } }] },
+    where: {
+      loja: { in: lojas },
+      produtoId: { notIn: await idsDeServico() },
+      OR: [{ cienteEm: null }, { cienteEm: { isSet: false } }],
+    },
   })
 }

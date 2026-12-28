@@ -131,6 +131,7 @@ type EmEdicao = {
   precoCombo: string
   quantidadeCombo: string
   vendeFracionado: boolean
+  servico: boolean
   ncm: string
   origemFiscal: string
   cfop: string
@@ -140,7 +141,7 @@ type EmEdicao = {
 
 const NOVO: EmEdicao = {
   id: null, codigo: "", descricao: "", unidade: "", preco: "", custo: "", markup: "", grupoId: "", fornecedorId: "",
-  precoCombo: "", quantidadeCombo: "", vendeFracionado: false, ncm: "",
+  precoCombo: "", quantidadeCombo: "", vendeFracionado: false, servico: false, ncm: "",
   origemFiscal: "", cfop: "", csosn: "", cest: "",
 }
 
@@ -275,6 +276,7 @@ export default function AdminProdutos({ loaderData }: Route.ComponentProps) {
         quantidadeCombo: edicao.quantidadeCombo,
         // O submit de objeto manda string: só vai quando marcado, como o checkbox.
         ...(edicao.vendeFracionado ? { vendeFracionado: "on" } : {}),
+        ...(edicao.servico ? { servico: "on" } : {}),
         ncm: edicao.ncm,
         origemFiscal: edicao.origemFiscal,
         cfop: edicao.cfop,
@@ -452,6 +454,18 @@ export default function AdminProdutos({ loaderData }: Route.ComponentProps) {
             Vende fracionado
             <span className="text-muted-foreground">
               — aceita quantidade com até 3 casas (3,5 · 1,375) em vez de só peças inteiras
+            </span>
+          </label>
+          <label className="col-span-5 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={edicao.servico}
+              onChange={(e) => setEdicao({ ...edicao, servico: e.target.checked })}
+              className="size-4 accent-primary"
+            />
+            Serviço
+            <span className="text-muted-foreground">
+              — não controla estoque: fora dos negativos, da lista de compra e do inventário
             </span>
           </label>
           {/* Tributação: vazia quase sempre. Quem manda é o padrão da loja, em
@@ -641,10 +655,14 @@ export default function AdminProdutos({ loaderData }: Route.ComponentProps) {
                   <td
                     className={cn(
                       "px-2 py-2 text-right font-mono text-xs tabular-nums",
-                      produto.estoque <= 0 ? "text-destructive" : "text-muted-foreground"
+                      produto.estoque <= 0 && !produto.servico ? "text-destructive" : "text-muted-foreground"
                     )}
                   >
-                    {produto.estoque <= 0 ? "0" : formatarQuantidade(produto.estoque)}
+                    {produto.servico
+                      ? "serviço"
+                      : produto.estoque <= 0
+                        ? "0"
+                        : formatarQuantidade(produto.estoque)}
                   </td>
                   <td className="whitespace-nowrap px-5 py-2 text-right">
                     <Button
@@ -675,6 +693,7 @@ export default function AdminProdutos({ loaderData }: Route.ComponentProps) {
                               ? formatarQuantidade(produto.quantidadeCombo)
                               : "",
                           vendeFracionado: produto.vendeFracionado,
+                          servico: produto.servico,
                           ncm: produto.ncm ?? "",
                           origemFiscal: produto.origemFiscal ?? "",
                           cfop: produto.cfop ?? "",

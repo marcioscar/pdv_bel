@@ -89,6 +89,7 @@ export async function inventarioValorizado(
         preco: true,
         grupoId: true,
         ativo: true,
+        servico: true,
       },
     }),
     saldosPorProdutoELoja(ate),
@@ -124,6 +125,8 @@ export async function inventarioValorizado(
   const linhas: LinhaInventario[] = []
 
   for (const produto of produtos) {
+    // Serviço não está na prateleira: o saldo dele não é mercadoria.
+    if (produto.servico) continue
     const daLoja = porProdutoELoja.get(produto.id) ?? new Map<string, number>()
 
     const porLoja: Record<string, number> = {}

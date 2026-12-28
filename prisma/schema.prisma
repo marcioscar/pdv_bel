@@ -124,6 +124,13 @@ model Produto {
   /// da rede (ver `quantidadeAceita`). Ausente nos produtos antigos vale como
   /// false — é o que o Prisma devolve para o default.
   vendeFracionado Boolean @default(false)
+  /// Serviço, não mercadoria (impressão, clichê): ninguém dá entrada, então o
+  /// saldo só desce. Marcado, sai do estoque negativo, dos avisos, da lista de
+  /// compra, do inventário e da consulta de estoque, e o caixa não avisa falta.
+  /// A venda continua gravando o movimento no livro: desmarcar devolve tudo.
+  /// Ausente vale como false; para filtrar no banco, use `idsDeServico`, porque
+  /// `servico: false` não casa com documento sem o campo.
+  servico Boolean @default(false)
   /// Custo vindo de fora de uma compra registrada aqui — hoje, o do arquivo de
   /// estoque do sistema antigo. Anda com a data porque é só mais uma fonte do
   /// "último custo": uma nota ou fornecimento mais novo passa por cima dele

@@ -1317,7 +1317,7 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
       despachar({ tipo: "adicionar", produto, quantidade })
       setEntrada("")
 
-      if (passaDoEstoque(produto.estoque, jaNoCarrinho + quantidade)) {
+      if (passaDoEstoque(produto, jaNoCarrinho + quantidade)) {
         avisarSemEstoque(produto)
         return
       }
@@ -1835,7 +1835,7 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
         if (agora && agora.preco !== doCatalogo.preco) reajustados++
 
         // Volta inteiro; o que passar do estoque fica negativo, com aviso.
-        if (passaDoEstoque(produto.estoque, item.quantidade)) faltaram.push(produto.descricao)
+        if (passaDoEstoque(produto, item.quantidade)) faltaram.push(produto.descricao)
         despachar({ tipo: "adicionar", produto, quantidade: item.quantidade })
       }
       if (pedido.desconto > 0) {
@@ -2350,7 +2350,7 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
         avisar(avisoDeQuantidade(alvo?.vendeFracionado), "erro")
         return
       }
-      if (alvo && passaDoEstoque(alvo.estoque, quantidade)) avisarSemEstoque(alvo)
+      if (alvo && passaDoEstoque(alvo, quantidade)) avisarSemEstoque(alvo)
       despachar({ tipo: "definirQuantidade", indice: venda.indiceAtivo, quantidade })
       voltarParaBusca()
       return
@@ -2606,7 +2606,7 @@ export default function Pdv({ loaderData }: Route.ComponentProps) {
       if (key === "+" || key === "-") {
         evento.preventDefault()
         const alvo: ItemVenda | undefined = venda.itens[venda.indiceAtivo]
-        if (key === "+" && alvo && passaDoEstoque(alvo.estoque, alvo.quantidade + 1)) {
+        if (key === "+" && alvo && passaDoEstoque(alvo, alvo.quantidade + 1)) {
           avisarSemEstoque(alvo)
         }
         despachar({ tipo: "ajustarQuantidade", delta: key === "+" ? 1 : -1 })
